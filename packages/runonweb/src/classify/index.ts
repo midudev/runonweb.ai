@@ -2,7 +2,7 @@ import type { Device, ProgressCallback, ProgressInfo, ResolvedDevice } from '../
 import { resolveDevice, takeOrtTurn } from '../core/device.ts'
 import { CACHE_NAME } from '../core/cache.ts'
 import { createModelDownloader } from '../core/download.ts'
-import { loadOrtForDevice, type OrtApi } from '../core/ort.ts'
+import { loadOrtForDevice, type OrtApi, type OrtWasmPaths } from '../core/ort.ts'
 import {
   toAnswers,
   toRecord,
@@ -38,6 +38,12 @@ export type ClassifyOptions = {
    */
   modelPath?: string
   device?: Device
+  /**
+   * Where ONNX Runtime reads its `.wasm` and `.mjs` files: a URL prefix or the files themselves, or a function
+   * of the resolved device that returns them (the WebGPU and WASM builds use different files). Defaults to
+   * jsDelivr in a page or a worker, and to ONNX Runtime's own default elsewhere, e.g. in Node.
+   */
+  wasmPaths?: OrtWasmPaths | ((device: ResolvedDevice) => OrtWasmPaths)
   /**
    * Append the day count between every pair of absolute dates found in the state
    * ("June 26, 2026 is 8 days before July 4, 2026"). Kev can't subtract dates; it can use a stated count.
@@ -142,6 +148,7 @@ export class Classifier {
   #model: string
   #modelPath?: string
   #device: Device
+  #wasmPaths?: ClassifyOptions['wasmPaths']
   #dateFacts: boolean
   #temperature?: number
   #onProgress?: ProgressCallback
@@ -154,6 +161,7 @@ export class Classifier {
     this.#model = options.model ?? CLASSIFY_SIZES[this.#size].model
     this.#modelPath = options.modelPath
     this.#device = options.device ?? 'auto'
+    this.#wasmPaths = options.wasmPaths
     this.#dateFacts = options.dateFacts ?? false
     this.#temperature = options.temperature
     this.#onProgress = options.onProgress
@@ -176,7 +184,12 @@ export class Classifier {
     if (this.#rt) return
     if (this.#loading) return this.#loading
     this.#loading = (async () => {
-      this.#rt = await loadRuntime(this.#baseUrl(), await resolveDevice(this.#device), this.#onProgress)
+      this.#rt = await loadRuntime(
+        this.#baseUrl(),
+        await resolveDevice(this.#device),
+        this.#onProgress,
+        this.#wasmPaths
+      )
     })()
     try {
       await this.#loading
@@ -386,12 +399,17 @@ function disposeTensor(t: OrtTensor | undefined): void {
 // ---------------------------------------------------------------------------------------------------------------
 // Loading
 
-async function loadRuntime(base: string, device: ResolvedDevice, onProgress?: ProgressCallback): Promise<Runtime> {
+async function loadRuntime(
+  base: string,
+  device: ResolvedDevice,
+  onProgress?: ProgressCallback,
+  wasmPaths?: ClassifyOptions['wasmPaths']
+): Promise<Runtime> {
   onProgress?.({ status: 'loading', progress: 0 })
   const download = createModelDownloader(CACHE_NAME, { onProgress, progress: 'both' })
   const transformersPromise = import('@huggingface/transformers')
   // Preload ORT runtime in parallel with network/cache reads
-  void loadOrtForDevice(device).catch(() => undefined)
+  void loadOrtForDevice(device, wasmPaths).catch(() => undefined)
 
   const text = new TextDecoder()
   const config = JSON.parse(text.decode(await download(`${base}kev.json`))) as KevConfig
@@ -450,7 +468,7 @@ async function loadRuntime(base: string, device: ResolvedDevice, onProgress?: Pr
   // External data is referenced by file name, relative to the .onnx file.
   const externalData = dataFiles.map((file, i) => ({ path: file.split('/').pop()!, data: data[i]! }))
   const create = async (ep: ResolvedDevice) => {
-    const ort = await loadOrtForDevice(ep)
+    const ort = await loadOrtForDevice(ep, wasmPaths)
     const session = await ort.InferenceSession.create(model!, {
       executionProviders: [ep],
       externalData,
