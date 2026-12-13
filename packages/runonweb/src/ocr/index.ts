@@ -1,6 +1,8 @@
 import type { Device, ProgressCallback, ProgressInfo, ResolvedDevice } from '../core/index.ts'
 import { OCR_CACHE_NAME } from '../core/cache.ts'
 import { resolveDevice, takeOrtTurn } from '../core/device.ts'
+import { createModelDownloader } from '../core/download.ts'
+import { loadOrt, type OrtApi } from '../core/ort.ts'
 import type { PaddleOcrService } from 'paddleocr'
 import { DEFAULT_OCR_SIZE, type OCRSize } from './sizes.ts'
 
@@ -29,9 +31,6 @@ const PRESET = {
   small: 'PP-OCRv6_small',
   medium: 'PP-OCRv6_medium',
 } as const
-
-const CACHE = OCR_CACHE_NAME
-const ORT_WASM = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/'
 
 export type OCROptions = {
   /** Model tier. Defaults to `small` (best size/quality). */
@@ -108,19 +107,17 @@ export class OCR {
       const urls = HF[this.#size]
       this.#onProgress?.({ status: 'loading', progress: 0 })
 
-      const cachePromise = openOcrCache()
-      const totals = new OcrProgressTotals(this.#onProgress)
-
+      const download = createModelDownloader(OCR_CACHE_NAME, { onProgress: this.#onProgress, progress: 'total' })
       const [det, rec, yml, ort, preferred, { PaddleOcrService: PaddleOcrServiceCtor }] = await Promise.all([
-        fetchCached(urls.det, 'det.onnx', totals, cachePromise),
-        fetchCached(urls.rec, 'rec.onnx', totals, cachePromise),
-        fetchCachedText(urls.yml, cachePromise),
+        download(urls.det, 'det.onnx'),
+        download(urls.rec, 'rec.onnx'),
+        download(urls.yml),
         loadOrt(),
         resolveDevice(this.#device),
         import('paddleocr'),
       ])
 
-      const charactersDictionary = parseCharacterDict(yml)
+      const charactersDictionary = parseCharacterDict(new TextDecoder().decode(yml))
       if (charactersDictionary[charactersDictionary.length - 1] !== ' ') {
         charactersDictionary.push(' ')
       }
@@ -229,27 +226,6 @@ export async function read(image: OCRImageInput, options?: OCROptions): Promise<
 
 export type { ProgressInfo, Device }
 
-type OrtApi = {
-  env: { wasm: { wasmPaths: string; numThreads: number } }
-  Tensor: unknown
-  InferenceSession: {
-    create: (model: ArrayBuffer, options?: { executionProviders?: string[] }) => Promise<unknown>
-  }
-}
-
-let ortPromise: Promise<OrtApi> | null = null
-
-function loadOrt(): Promise<OrtApi> {
-  if (ortPromise) return ortPromise
-  ortPromise = (async () => {
-    const ort = (await import('onnxruntime-web')) as unknown as OrtApi
-    ort.env.wasm.wasmPaths = ORT_WASM
-    ort.env.wasm.numThreads = 1
-    return ort
-  })()
-  return ortPromise
-}
-
 async function createService(opts: {
   ort: OrtApi
   PaddleOcrServiceCtor: typeof PaddleOcrService
@@ -287,105 +263,6 @@ async function createService(opts: {
     if (opts.device === 'wasm') throw err
     return { ocr: await tryDevice('wasm'), device: 'wasm' }
   }
-}
-
-class OcrProgressTotals {
-  #loaded = new Map<string, number>()
-  #total = new Map<string, number>()
-  #cb?: ProgressCallback
-  #lastEmit = 0
-
-  constructor(cb?: ProgressCallback) {
-    this.#cb = cb
-  }
-
-  update(file: string, loaded: number, total: number, force = false): void {
-    this.#loaded.set(file, loaded)
-    if (total > 0) this.#total.set(file, total)
-    if (!this.#cb) return
-    const now = performance.now()
-    if (!force && loaded < total && now - this.#lastEmit < 32) return
-    this.#lastEmit = now
-    let sumLoaded = 0
-    let sumTotal = 0
-    for (const v of this.#loaded.values()) sumLoaded += v
-    for (const v of this.#total.values()) sumTotal += v
-    const progress = sumTotal > 0 ? (sumLoaded / sumTotal) * 100 : undefined
-    this.#cb({ status: 'progress', file, loaded: sumLoaded, total: sumTotal, progress })
-  }
-}
-
-function openOcrCache(): Promise<Cache | null> {
-  if (typeof caches === 'undefined') return Promise.resolve(null)
-  return caches.open(CACHE).catch(() => null)
-}
-
-async function fetchCached(
-  url: string,
-  file: string,
-  totals: OcrProgressTotals,
-  cachePromise: Promise<Cache | null>
-): Promise<ArrayBuffer> {
-  const cache = await cachePromise
-  const hit = await cache?.match(url)
-  if (hit) {
-    const buf = await hit.arrayBuffer()
-    totals.update(file, buf.byteLength, buf.byteLength, true)
-    return buf
-  }
-
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`Could not load ${file} (${res.status})`)
-
-  const total = Number(res.headers.get('content-length') ?? 0)
-  if (!res.body || !total) {
-    const buf = await res.arrayBuffer()
-    totals.update(file, buf.byteLength, buf.byteLength, true)
-    void cache?.put(
-      url,
-      new Response(buf, { headers: { 'content-length': String(buf.byteLength) } })
-    )
-    return buf
-  }
-
-  totals.update(file, 0, total, true)
-  const reader = res.body.getReader()
-  let out = new Uint8Array(total)
-  let received = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    if (received + value.byteLength > out.byteLength) {
-      const grown = new Uint8Array(Math.max(out.byteLength * 2, received + value.byteLength))
-      grown.set(out.subarray(0, received))
-      out = grown
-    }
-    out.set(value, received)
-    received += value.byteLength
-    totals.update(file, received, total, received >= total)
-  }
-
-  const finalBytes = received === out.byteLength ? out : out.subarray(0, received)
-  const buf =
-    finalBytes.byteOffset === 0 && finalBytes.byteLength === finalBytes.buffer.byteLength
-      ? (finalBytes.buffer as ArrayBuffer)
-      : finalBytes.slice().buffer
-  void cache?.put(
-    url,
-    new Response(buf, { headers: { 'content-length': String(buf.byteLength) } })
-  )
-  return buf
-}
-
-async function fetchCachedText(url: string, cachePromise: Promise<Cache | null>): Promise<string> {
-  const cache = await cachePromise
-  const hit = await cache?.match(url)
-  if (hit) return hit.text()
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`Could not load dictionary (${res.status})`)
-  const text = await res.text()
-  void cache?.put(url, new Response(text))
-  return text
 }
 
 function parseCharacterDict(yml: string): string[] {

@@ -1,5 +1,6 @@
 import type { ProgressCallback } from '../core/index.ts'
 import { TRANSLATE_CACHE_NAME } from '../core/cache.ts'
+import { createModelDownloader } from '../core/download.ts'
 import { PAIRS, RUNTIME_CDN, type PairEntry } from './registry.ts'
 
 /**
@@ -58,116 +59,6 @@ function absolute(base: string): string {
 
 function joinUrl(base: string, path: string): string {
   return base + path
-}
-
-async function openCache(): Promise<Cache | null> {
-  try {
-    if (typeof caches === 'undefined') return null
-    return await caches.open(TRANSLATE_CACHE_NAME)
-  } catch {
-    return null
-  }
-}
-
-async function readWithProgress(
-  res: Response,
-  onChunk: (loaded: number, total: number) => void
-): Promise<ArrayBuffer> {
-  const total = Number(res.headers.get('content-length') ?? 0)
-  if (!res.body) return res.arrayBuffer()
-  const reader = res.body.getReader()
-  if (total > 0) {
-    let out = new Uint8Array(total)
-    let loaded = 0
-    let lastEmit = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (loaded + value.byteLength > out.byteLength) {
-        const grown = new Uint8Array(Math.max(out.byteLength * 2, loaded + value.byteLength))
-        grown.set(out.subarray(0, loaded))
-        out = grown
-      }
-      out.set(value, loaded)
-      loaded += value.byteLength
-      const now = performance.now()
-      if (loaded >= total || now - lastEmit >= 32) {
-        lastEmit = now
-        onChunk(loaded, total)
-      }
-    }
-    const finalBytes = loaded === out.byteLength ? out : out.subarray(0, loaded)
-    return finalBytes.byteOffset === 0 && finalBytes.byteLength === finalBytes.buffer.byteLength
-      ? (finalBytes.buffer as ArrayBuffer)
-      : finalBytes.slice().buffer
-  }
-
-  const chunks: Uint8Array[] = []
-  let loaded = 0
-  let lastEmit = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    chunks.push(value)
-    loaded += value.byteLength
-    const now = performance.now()
-    if (now - lastEmit >= 32) {
-      lastEmit = now
-      onChunk(loaded, total)
-    }
-  }
-  onChunk(loaded, total)
-  const out = new Uint8Array(loaded)
-  let offset = 0
-  for (const c of chunks) {
-    out.set(c, offset)
-    offset += c.byteLength
-  }
-  return out.buffer
-}
-
-/**
- * Download one model file, through Cache Storage so the second load is instant and offline.
- */
-async function fetchFile(
-  url: string,
-  file: string,
-  onProgress: ProgressCallback | undefined,
-  cachePromise: Promise<Cache | null>
-): Promise<ArrayBuffer> {
-  const cache = await cachePromise
-  const hit = await cache?.match(url)
-  if (hit) {
-    onProgress?.({ status: 'progress', file, progress: 100 })
-    return hit.arrayBuffer()
-  }
-
-  const res = await fetch(url, { credentials: 'omit' })
-  if (!res.ok) throw new Error(`Could not download ${file} (HTTP ${res.status}) from ${url}`)
-
-  const buffer = await readWithProgress(res, (loaded, total) => {
-    onProgress?.({
-      status: 'progress',
-      file,
-      progress: total > 0 ? (loaded / total) * 100 : undefined,
-      loaded,
-      total: total > 0 ? total : undefined,
-    })
-  })
-
-  if (cache) {
-    void cache
-      .put(
-        url,
-        new Response(buffer, {
-          headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(buffer.byteLength) },
-        })
-      )
-      .catch(() => {
-        // Quota exceeded or private mode: keep going without a cache.
-      })
-  }
-  return buffer
 }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
@@ -265,14 +156,13 @@ export class BergamotEngine {
     const promise = (async () => {
       const f = entry.files
       const vocabNames = f.vocab ? [f.vocab] : [f.srcvocab!, f.trgvocab!]
-      const cachePromise = openCache()
+      const download = createModelDownloader(TRANSLATE_CACHE_NAME, {
+        onProgress: this.#onProgress,
+        credentials: 'omit',
+      })
       const [, [model, lex, ...vocabs]] = await Promise.all([
         this.init(),
-        Promise.all(
-          [f.model, f.lex, ...vocabNames].map((name) =>
-            fetchFile(this.#fileUrl(entry, name), name, this.#onProgress, cachePromise)
-          )
-        ),
+        Promise.all([f.model, f.lex, ...vocabNames].map((name) => download(this.#fileUrl(entry, name), name))),
       ])
       this.#onProgress?.({ status: 'loading', file: key })
       await this.#call<boolean>('loadModel', { key, modelName: f.model, model, lex, vocabs }, [model, lex, ...vocabs])

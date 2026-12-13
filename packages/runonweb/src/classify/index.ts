@@ -1,6 +1,8 @@
 import type { Device, ProgressCallback, ProgressInfo, ResolvedDevice } from '../core/index.ts'
 import { resolveDevice, takeOrtTurn } from '../core/device.ts'
 import { CACHE_NAME } from '../core/cache.ts'
+import { createModelDownloader } from '../core/download.ts'
+import { ORT_WASM } from '../core/ort.ts'
 import {
   toAnswers,
   toRecord,
@@ -24,8 +26,6 @@ export { CLASSIFY_SIZES, DEFAULT_CLASSIFY_SIZE, type ClassifySize } from './size
  * `size: 'large'` loads Kev-4B instead.
  */
 export const DEFAULT_MODEL = CLASSIFY_SIZES[DEFAULT_CLASSIFY_SIZE].model
-
-const ORT_WASM = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/'
 
 export type ClassifyOptions = {
   /** `small` = Kev-0.8B (default), `large` = Kev-4B: more accurate, several times the download and latency. */
@@ -388,22 +388,21 @@ function disposeTensor(t: OrtTensor | undefined): void {
 
 async function loadRuntime(base: string, device: ResolvedDevice, onProgress?: ProgressCallback): Promise<Runtime> {
   onProgress?.({ status: 'loading', progress: 0 })
-  const cachePromise = openCache()
+  const download = createModelDownloader(CACHE_NAME, { onProgress, progress: 'both' })
   const transformersPromise = import('@huggingface/transformers')
   // Preload ORT runtime in parallel with network/cache reads
   void loadOrt(device).catch(() => undefined)
 
-  const config = (await (await fetchCached(`${base}kev.json`, cachePromise)).json()) as KevConfig
+  const text = new TextDecoder()
+  const config = JSON.parse(text.decode(await download(`${base}kev.json`))) as KevConfig
 
   const dataFiles = typeof config.onnx.data === 'string' ? [config.onnx.data] : config.onnx.data
   const files = [config.onnx.model, config.head_file, 'tokenizer.json', 'tokenizer_config.json', ...dataFiles]
-  const progress = new ProgressTotals(onProgress)
   const [[model, head, tokenizerJson, tokenizerConfig, ...data], { PreTrainedTokenizer }] = await Promise.all([
-    Promise.all(files.map((file) => fetchBytes(`${base}${file}`, file, progress, cachePromise))),
+    Promise.all(files.map(async (file) => new Uint8Array(await download(`${base}${file}`, file)))),
     transformersPromise,
   ])
 
-  const text = new TextDecoder()
   const tokenizer = new PreTrainedTokenizer(
     JSON.parse(text.decode(tokenizerJson)),
     JSON.parse(text.decode(tokenizerConfig))
@@ -498,91 +497,4 @@ function loadOrt(ep: ResolvedDevice): Promise<Ort> {
     ortModules.set(ep, mod)
   }
   return mod
-}
-
-class ProgressTotals {
-  #loaded = new Map<string, number>()
-  #total = new Map<string, number>()
-  #cb?: ProgressCallback
-  #lastEmit = 0
-
-  constructor(cb?: ProgressCallback) {
-    this.#cb = cb
-  }
-
-  update(file: string, loaded: number, total: number, force = false) {
-    this.#loaded.set(file, loaded)
-    this.#total.set(file, total)
-    if (!this.#cb) return
-    const now = performance.now()
-    if (!force && loaded < total && now - this.#lastEmit < 32) return
-    this.#lastEmit = now
-    this.#cb({ status: 'progress', file, loaded, total, progress: total ? (loaded / total) * 100 : undefined })
-    let l = 0
-    let t = 0
-    for (const v of this.#loaded.values()) l += v
-    for (const v of this.#total.values()) t += v
-    if (t) this.#cb({ status: 'progress_total', loaded: l, total: t, progress: (l / t) * 100 })
-  }
-}
-
-async function openCache(): Promise<Cache | null> {
-  if (typeof caches === 'undefined') return null
-  return caches.open(CACHE_NAME).catch(() => null)
-}
-
-async function fetchCached(url: string, cachePromise: Promise<Cache | null>): Promise<Response> {
-  const cache = await cachePromise
-  const hit = await cache?.match(url)
-  if (hit) return hit
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`Could not load ${url} (${res.status})`)
-  void cache?.put(url, res.clone()).catch(() => undefined)
-  return res
-}
-
-/** Download into one buffer with progress, served from and stored in the shared model cache. */
-async function fetchBytes(
-  url: string,
-  file: string,
-  progress: ProgressTotals,
-  cachePromise: Promise<Cache | null>
-): Promise<Uint8Array> {
-  const cache = await cachePromise
-  const hit = await cache?.match(url)
-  if (hit) {
-    const bytes = new Uint8Array(await hit.arrayBuffer())
-    progress.update(file, bytes.byteLength, bytes.byteLength, true)
-    return bytes
-  }
-
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`Could not load ${file} (${res.status})`)
-  const total = Number(res.headers.get('content-length') ?? 0)
-  let bytes: Uint8Array
-  if (!res.body) {
-    bytes = new Uint8Array(await res.arrayBuffer())
-  } else {
-    const reader = res.body.getReader()
-    let buf = new Uint8Array(total || 1 << 20)
-    let received = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (received + value.byteLength > buf.byteLength) {
-        const grown = new Uint8Array(Math.max(buf.byteLength * 2, received + value.byteLength))
-        grown.set(buf.subarray(0, received))
-        buf = grown
-      }
-      buf.set(value, received)
-      received += value.byteLength
-      progress.update(file, received, total || received)
-    }
-    bytes = received === buf.byteLength ? buf : buf.slice(0, received)
-  }
-  progress.update(file, bytes.byteLength, bytes.byteLength, true)
-  void cache
-    ?.put(url, new Response(bytes as BodyInit, { headers: { 'content-length': String(bytes.byteLength) } }))
-    .catch(() => undefined)
-  return bytes
 }

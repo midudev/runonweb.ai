@@ -1,12 +1,11 @@
-import type { ProgressCallback } from '../core/index.ts'
-import { KITTEN_CACHE_NAME, takeOrtTurn } from '../core/index.ts'
+import { KITTEN_CACHE_NAME, takeOrtTurn, type ProgressCallback } from '../core/index.ts'
+import { createModelDownloader } from '../core/download.ts'
+import { loadOrt, type OrtApi } from '../core/ort.ts'
 import { splitUtterances } from './split.ts'
 import { toFloat32 } from './wav.ts'
 import type { SpeakChunk } from './types.ts'
 
 const HF = 'https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8/resolve/main'
-const CACHE = KITTEN_CACHE_NAME
-const ORT_WASM = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/'
 const SAMPLE_RATE = 24_000
 const AUDIO_TRIM = 5_000
 
@@ -40,31 +39,20 @@ const LETTERS_IPA =
 const SYMBOLS = [PAD, ...PUNCTUATION, ...LETTERS, ...LETTERS_IPA]
 const SYMBOL_TO_ID = new Map(SYMBOLS.map((s, i) => [s, i]))
 
-type OrtApi = {
-  env: { wasm: { wasmPaths: string; numThreads: number; simd?: boolean } }
-  Tensor: new (type: string, data: Float32Array | BigInt64Array, dims: number[]) => unknown
-  InferenceSession: {
-    create: (
-      model: ArrayBuffer,
-      options?: { executionProviders?: string[] }
-    ) => Promise<{ run: (feeds: Record<string, unknown>) => Promise<Record<string, { data: Float32Array }>> }>
-  }
-}
-
 type VoiceEntry = { data: Float32Array; shape: number[] }
 
 export type LoadedKitten = {
-  session: Awaited<ReturnType<OrtApi['InferenceSession']['create']>>
+  session: import('onnxruntime-web').InferenceSession
   voices: Record<string, VoiceEntry>
   ort: OrtApi
 }
 
 export async function loadKitten(onProgress?: ProgressCallback): Promise<LoadedKitten> {
   onProgress?.({ status: 'loading', progress: 0 })
-  const cachePromise = openKittenCache()
+  const download = createModelDownloader(KITTEN_CACHE_NAME, { onProgress })
   const [model, voices, ort] = await Promise.all([
-    fetchCached(`${HF}/kitten_tts_nano_v0_8.onnx`, 'kitten.onnx', onProgress, cachePromise),
-    fetchCached(`${HF}/voices.npz`, 'voices.npz', onProgress, cachePromise).then(loadNpz),
+    download(`${HF}/kitten_tts_nano_v0_8.onnx`, 'kitten.onnx'),
+    download(`${HF}/voices.npz`, 'voices.npz').then(loadNpz),
     loadOrt(),
   ])
   const session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] })
@@ -127,7 +115,7 @@ async function inferKitten(
   }
   const results = await takeOrtTurn(() => loaded.session.run(feeds))
   const output = results[Object.keys(results)[0] ?? '']
-  const data = toFloat32(output?.data ?? [])
+  const data = toFloat32((output?.data as Float32Array | undefined) ?? [])
   return data.subarray(0, Math.max(0, data.length - AUDIO_TRIM))
 }
 
@@ -163,83 +151,6 @@ async function phonemizeEnglish(text: string): Promise<string> {
     out += ipa.join(' ').replace(/_/g, '')
   }
   return out.trim()
-}
-
-let ortPromise: Promise<OrtApi> | null = null
-
-function loadOrt(): Promise<OrtApi> {
-  if (ortPromise) return ortPromise
-  ortPromise = (async () => {
-    const ort = (await import('onnxruntime-web')) as unknown as OrtApi
-    ort.env.wasm.wasmPaths = ORT_WASM
-    ort.env.wasm.numThreads = 1
-    return ort
-  })()
-  return ortPromise
-}
-
-function openKittenCache(): Promise<Cache | null> {
-  if (typeof caches === 'undefined') return Promise.resolve(null)
-  return caches.open(CACHE).catch(() => null)
-}
-
-async function fetchCached(
-  url: string,
-  file: string,
-  onProgress: ProgressCallback | undefined,
-  cachePromise: Promise<Cache | null>
-): Promise<ArrayBuffer> {
-  const cache = await cachePromise
-  const hit = await cache?.match(url)
-  if (hit) {
-    onProgress?.({ status: 'progress', progress: 100, file })
-    return hit.arrayBuffer()
-  }
-
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`Could not load ${file} (${res.status})`)
-
-  const total = Number(res.headers.get('content-length') ?? 0)
-  if (!res.body || !total) {
-    const buf = await res.arrayBuffer()
-    void cache?.put(
-      url,
-      new Response(buf, { headers: { 'content-length': String(buf.byteLength) } })
-    )
-    return buf
-  }
-
-  const reader = res.body.getReader()
-  let out = new Uint8Array(total)
-  let received = 0
-  let lastEmit = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    if (received + value.byteLength > out.byteLength) {
-      const grown = new Uint8Array(Math.max(out.byteLength * 2, received + value.byteLength))
-      grown.set(out.subarray(0, received))
-      out = grown
-    }
-    out.set(value, received)
-    received += value.byteLength
-    const now = performance.now()
-    if (received >= total || now - lastEmit >= 32) {
-      lastEmit = now
-      onProgress?.({ status: 'progress', progress: (received / total) * 100, file, loaded: received, total })
-    }
-  }
-
-  const finalBytes = received === out.byteLength ? out : out.subarray(0, received)
-  const buf =
-    finalBytes.byteOffset === 0 && finalBytes.byteLength === finalBytes.buffer.byteLength
-      ? (finalBytes.buffer as ArrayBuffer)
-      : finalBytes.slice().buffer
-  void cache?.put(
-    url,
-    new Response(buf, { headers: { 'content-length': String(buf.byteLength) } })
-  )
-  return buf
 }
 
 async function loadNpz(buffer: ArrayBuffer): Promise<Record<string, VoiceEntry>> {

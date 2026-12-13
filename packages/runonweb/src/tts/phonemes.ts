@@ -1,5 +1,3 @@
-import { kokoroPhonemeLang } from './voices.ts'
-
 const ESPEAK_JS = 'https://cdn.jsdelivr.net/npm/espeak-ng@1.0.2/dist/espeak-ng.js'
 const ESPEAK_WASM = 'https://cdn.jsdelivr.net/npm/espeak-ng@1.0.2/dist/espeak-ng.wasm'
 
@@ -143,8 +141,4 @@ async function phonemizeEspeak(text: string, lang: string): Promise<string> {
     arguments: ['--phonout', 'generated', '-q', '-b=1', '--ipa=3', '-v', lang, text],
   })
   return instance.FS.readFile('generated', { encoding: 'utf8' }).replace(/\s+/g, ' ').trim()
-}
-
-export function needsExternalPhonemes(voiceId: string): boolean {
-  return kokoroPhonemeLang(voiceId) != null
 }
