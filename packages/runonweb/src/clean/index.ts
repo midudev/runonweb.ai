@@ -1,6 +1,6 @@
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
 import { isBackendError, isWebGPUAvailable, supportsShaderF16 } from '../core/device.ts'
-import { loadPipeline } from '../core/pipeline.ts'
+import { loadPipeline, type PipelineLoadOptions } from '../core/pipeline.ts'
 
 /**
  * Default weights: Superwhisper S1-mini as ONNX (Qwen3-0.6B fine-tune).
@@ -23,9 +23,19 @@ export type Structure = (typeof STRUCTURE)[number]
 export type Context = (typeof CONTEXT)[number]
 
 export type CleanOptions = {
-  /** Hugging Face model id. Defaults to `onnx-community/s1-mini-ONNX`. */
+  /** Hugging Face model id, or folder name under `modelPath`. Defaults to `onnx-community/s1-mini-ONNX`. */
   model?: string
+  /**
+   * Base URL the weights are served from, e.g. `/models/`: files are read from `<modelPath>/<model>/`.
+   * Omit to download `model` from the Hugging Face Hub.
+   */
+  modelPath?: string
   device?: Device
+  /**
+   * Quantization of the weights, or a function of the resolved device that returns it. Each device is then
+   * tried once with it. Defaults to `q4f16` (then `q4`) on WebGPU and `q4` on WASM.
+   */
+  dtype?: PipelineLoadOptions['dtype']
   /** Written register. Default `semi-formal`. */
   styling?: Styling
   /** `lists` may emit Markdown bullets when there are 3+ items. Default `prose`. */
@@ -106,7 +116,9 @@ function generatedText(raw: unknown): string {
  */
 export class TranscriptCleaner {
   #model: string
+  #modelPath?: string
   #device: Device
+  #dtype?: PipelineLoadOptions['dtype']
   #styling: Styling
   #structure: Structure
   #context: Context
@@ -117,7 +129,9 @@ export class TranscriptCleaner {
 
   constructor(options: CleanOptions = {}) {
     this.#model = options.model ?? DEFAULT_MODEL
+    this.#modelPath = options.modelPath
     this.#device = options.device ?? 'auto'
+    this.#dtype = options.dtype
     this.#styling = options.styling ?? 'semi-formal'
     this.#structure = options.structure ?? 'prose'
     this.#context = options.context ?? 'general'
@@ -154,13 +168,16 @@ export class TranscriptCleaner {
 
       let lastError: unknown
       for (const attempt of attempts) {
+        // A chosen dtype is tried once per device.
+        if (this.#dtype && attempts.find((other) => other.device === attempt.device) !== attempt) continue
         try {
           const { pipe, device } = await loadPipeline({
             task: 'text-generation',
             model: this.#model,
+            modelPath: this.#modelPath,
             device: attempt.device,
             // q4f16 matches the official WebGPU demo; q4 is the compatible fallback.
-            dtype: attempt.dtype,
+            dtype: this.#dtype ?? attempt.dtype,
             onProgress: this.#onProgress,
           })
           this.#pipe = pipe
