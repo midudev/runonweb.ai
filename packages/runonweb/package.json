@@ -102,8 +102,12 @@
     }
   },
   "files": [
-    "src"
+    "src",
+    "!src/**/*.test.ts"
   ],
+  "scripts": {
+    "test": "node --test --experimental-test-module-mocks \"src/**/*.test.ts\""
+  },
   "sideEffects": false,
   "dependencies": {
     "@huggingface/transformers": "^4.3.1",

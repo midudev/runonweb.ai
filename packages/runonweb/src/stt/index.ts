@@ -1,6 +1,6 @@
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
 import { supportsShaderF16 } from '../core/device.ts'
-import { loadPipeline, type DType } from '../core/pipeline.ts'
+import { loadPipeline, type DType, type PipelineLoadOptions } from '../core/pipeline.ts'
 
 const DEFAULT_MODEL = 'onnx-community/whisper-tiny.en'
 const MULTILINGUAL_TINY = 'onnx-community/whisper-tiny'
@@ -15,10 +15,21 @@ async function multilingualDtype(device: 'webgpu' | 'wasm'): Promise<DType> {
 }
 
 export type STTOptions = {
-  /** Hugging Face model id. Defaults to a small English Whisper. */
+  /** Hugging Face model id, or folder name under `modelPath`. Defaults to a small English Whisper. */
   model?: string
+  /**
+   * Base URL the weights are served from, e.g. `/models/`: files are read from `<modelPath>/<model>/`.
+   * Omit to download `model` from the Hugging Face Hub.
+   */
+  modelPath?: string
   /** Inference device. Defaults to `auto` (WebGPU when available, else WASM). */
   device?: Device
+  /**
+   * Quantization of the weights, or a function of the resolved device that returns it.
+   * Defaults to `fp32` on WebGPU and `q8` on WASM. `onnx-community/whisper-tiny` instead uses an fp16
+   * decoder on WebGPU with shader-f16, and retries in `fp32` if that fails.
+   */
+  dtype?: PipelineLoadOptions['dtype']
   /** Language code for multilingual models (e.g. `"es"`, `"en"`). */
   language?: string
   /** Called while model files download / load. */
@@ -82,7 +93,9 @@ type ASRPipeline = {
  */
 export class SpeechToText {
   #model: string
+  #modelPath?: string
   #device: Device
+  #dtype?: PipelineLoadOptions['dtype']
   #language?: string
   #onProgress?: ProgressCallback
   #pipe: ASRPipeline | null = null
@@ -91,7 +104,9 @@ export class SpeechToText {
 
   constructor(options: STTOptions = {}) {
     this.#model = options.model ?? DEFAULT_MODEL
+    this.#modelPath = options.modelPath
     this.#device = options.device ?? 'auto'
+    this.#dtype = options.dtype
     this.#language = options.language
     this.#onProgress = options.onProgress
   }
@@ -110,9 +125,11 @@ export class SpeechToText {
       const { pipe, device } = await loadPipeline({
         task: 'automatic-speech-recognition',
         model: this.#model,
+        modelPath: this.#modelPath,
         device: this.#device,
-        dtype: this.#model === MULTILINGUAL_TINY ? multilingualDtype : undefined,
-        retryFp32: this.#model === MULTILINGUAL_TINY,
+        dtype: this.#dtype ?? (this.#model === MULTILINGUAL_TINY ? multilingualDtype : undefined),
+        // A chosen dtype is kept as given.
+        retryFp32: !this.#dtype && this.#model === MULTILINGUAL_TINY,
         onProgress: this.#onProgress,
       })
       this.#pipe = pipe as unknown as ASRPipeline
