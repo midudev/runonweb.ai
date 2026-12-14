@@ -3,7 +3,7 @@ import { mock, test } from 'node:test'
 
 /** One ONNX Runtime build: its settings, and a session that loads anything. */
 const ortBuild = () => ({
-  env: { wasm: {} as { wasmPaths?: unknown } },
+  env: { wasm: {} },
   Tensor: class {},
   InferenceSession: { create: async () => ({ release: async () => undefined }) },
 })
@@ -17,7 +17,7 @@ mock.module('@huggingface/transformers', {
 })
 
 // The smallest model the loader accepts: a one-number head and no cache layers.
-const files: Record<string, BodyInit> = {
+const files = {
   'kev.json': JSON.stringify({
     name: 'kev-test',
     temperature: 1,
@@ -40,7 +40,7 @@ globalThis.fetch = async (url) => {
   return file in files ? new Response(files[file]) : new Response(null, { status: 404 })
 }
 
-const { Classifier } = await import('./index.ts')
+const { Classifier } = await import('../src/classify/index.ts')
 
 test("reads ONNX Runtime's files from the given paths", async () => {
   const classifier = new Classifier({

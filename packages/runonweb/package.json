@@ -102,11 +102,10 @@
     }
   },
   "files": [
-    "src",
-    "!src/**/*.test.ts"
+    "src"
   ],
   "scripts": {
-    "test": "node --test --experimental-test-module-mocks \"src/**/*.test.ts\""
+    "test": "node --test --experimental-test-module-mocks \"test/*.test.mjs\""
   },
   "sideEffects": false,
   "dependencies": {

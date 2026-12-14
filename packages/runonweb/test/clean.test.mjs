@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, mock, test } from 'node:test'
 
-const calls: Array<{ model: string; options: Record<string, unknown> }> = []
+const calls = []
 const env = { allowLocalModels: false, allowRemoteModels: true, localModelPath: '', backends: { onnx: { wasm: {} } } }
 let failing = false
 
@@ -14,15 +14,16 @@ Object.defineProperty(globalThis.navigator, 'gpu', {
 mock.module('@huggingface/transformers', {
   namedExports: {
     env,
-    pipeline: async (_task: string, model: string, options: Record<string, unknown>) => {
+    pipeline: async (_task, model, options) => {
       calls.push({ model, options })
-      if (failing) throw new Error('Session could not be created')
+      // A backend failure, so the next attempt is tried.
+      if (failing) throw new Error('no available backend found. ERR: [webgpu] Failed to create a session')
       return async () => [{ generated_text: [] }]
     },
   },
 })
 
-const { TranscriptCleaner } = await import('./index.ts')
+const { TranscriptCleaner } = await import('../src/clean/index.ts')
 
 beforeEach(() => {
   calls.length = 0
