@@ -104,6 +104,9 @@
   "files": [
     "src"
   ],
+  "scripts": {
+    "test": "node --test --experimental-test-module-mocks \"test/*.test.mjs\""
+  },
   "sideEffects": false,
   "dependencies": {
     "@huggingface/transformers": "^4.3.1",
