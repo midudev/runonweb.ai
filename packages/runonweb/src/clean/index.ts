@@ -1,5 +1,5 @@
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
-import { isWebGPUAvailable, supportsShaderF16 } from '../core/device.ts'
+import { isBackendError, isWebGPUAvailable, supportsShaderF16 } from '../core/device.ts'
 import { loadPipeline } from '../core/pipeline.ts'
 
 /**
@@ -161,13 +161,13 @@ export class TranscriptCleaner {
             device: attempt.device,
             // q4f16 matches the official WebGPU demo; q4 is the compatible fallback.
             dtype: attempt.dtype,
-            supportedDevices: [attempt.device],
             onProgress: this.#onProgress,
           })
           this.#pipe = pipe
           this.#resolvedDevice = device
           return
         } catch (err) {
+          if (!isBackendError(err)) throw err
           lastError = err
         }
       }
@@ -191,9 +191,9 @@ export class TranscriptCleaner {
    * Empty / whitespace-only input throws. Filler-only input returns `{ text: "" }`.
    */
   async clean(text: string, options: CleanRunOptions = {}): Promise<CleanResult> {
+    if (!text.trim()) throw new Error('Text is empty')
     await this.load()
     if (!this.#pipe) throw new Error('Cleaner model failed to load')
-    if (!text.trim()) throw new Error('Text is empty')
 
     const styling = options.styling ?? this.#styling
     const structure = options.structure ?? this.#structure

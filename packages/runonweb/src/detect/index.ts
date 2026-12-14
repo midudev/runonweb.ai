@@ -1,5 +1,6 @@
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
-import { imageToPipelineInput, loadPipeline } from '../core/pipeline.ts'
+import { compactModelDevice } from '../core/device.ts'
+import { imageToPipelineInput, loadPipeline, visionOrEmbeddingDtype } from '../core/pipeline.ts'
 
 const DEFAULT_MODEL = 'onnx-community/rfdetr_nano-ONNX'
 
@@ -12,6 +13,7 @@ function isSigmoidModelId(model: string): boolean {
 
 export type DetectOptions = {
   model?: string
+  /** RF-DETR Nano uses WASM (~29 MB) by default. Select `webgpu` for faster inference (~108 MB). */
   device?: Device
   /** Minimum confidence score (0–1). Default 0.5. */
   threshold?: number
@@ -79,11 +81,12 @@ export class ObjectDetector {
       const { pipe, device } = await loadPipeline({
         task: 'object-detection',
         model: this.#model,
-        device: this.#device,
-        // These ONNX exports collapse logits on WebGPU with the current runtime.
-        ...(isSigmoidModelId(this.#model)
-          ? { supportedDevices: ['wasm'] as const, dtype: 'q8' as const }
-          : { dtype: (d: 'webgpu' | 'wasm') => (d === 'webgpu' ? 'fp16' : 'q8') }),
+        device: this.#model === DEFAULT_MODEL ? compactModelDevice(this.#device) : this.#device,
+        // RF-DETR fp16 and q4f16 produce identical low logits for unrelated images.
+        // fp32 preserves the detections and runs on GPUs without shader-f16.
+        dtype: isSigmoidModelId(this.#model)
+          ? (device) => device === 'webgpu' ? 'fp32' : 'q8'
+          : visionOrEmbeddingDtype,
         onProgress: this.#onProgress,
       })
       this.#pipe = pipe as DetectionPipe

@@ -17,7 +17,7 @@ export const DEFAULT_VOICE = 'af_heart'
 export const DEFAULT_TINY_VOICE = 'bella'
 export const DEFAULT_MULTI_VOICE = 'st_f1'
 
-/** Kokoro v1.0 voices (small) + KittenTTS voices (tiny) + Supertonic 2 presets (multi, any of its 5 languages). */
+/** Kokoro v1.0 voices (small) + KittenTTS voices (tiny) + Supertonic 3 presets (multi). */
 export const TTS_VOICES: readonly TTSVoice[] = [
   { id: 'af_heart', name: 'Heart', locale: 'en-US', gender: 'female', grade: 'A', size: 'small' },
   { id: 'af_bella', name: 'Bella', locale: 'en-US', gender: 'female', grade: 'A-', size: 'small' },
@@ -71,26 +71,50 @@ export const TTS_VOICES: readonly TTSVoice[] = [
   { id: 'st_m5', name: 'M5', locale: 'multi', gender: 'male', grade: '', size: 'multi' },
 ]
 
-/** Languages Supertonic 2 (`multi`) can speak with any of its voices. */
-export const SUPERTONIC_LANGUAGES = ['en', 'ko', 'es', 'pt', 'fr'] as const
-export type SupertonicLanguage = (typeof SUPERTONIC_LANGUAGES)[number]
-
 export const TTS_LANGUAGES = {
   en: 'English',
-  ko: 'Korean',
-  es: 'Spanish',
-  pt: 'Portuguese',
+  ar: 'Arabic',
+  bg: 'Bulgarian',
+  hr: 'Croatian',
+  cs: 'Czech',
+  da: 'Danish',
+  nl: 'Dutch',
+  et: 'Estonian',
+  fi: 'Finnish',
   fr: 'French',
+  de: 'German',
+  el: 'Greek',
+  hi: 'Hindi',
+  hu: 'Hungarian',
+  id: 'Indonesian',
+  it: 'Italian',
+  ja: 'Japanese',
+  ko: 'Korean',
+  lv: 'Latvian',
+  lt: 'Lithuanian',
+  pl: 'Polish',
+  pt: 'Portuguese',
+  ro: 'Romanian',
+  ru: 'Russian',
+  sk: 'Slovak',
+  sl: 'Slovenian',
+  es: 'Spanish',
+  sv: 'Swedish',
+  tr: 'Turkish',
+  uk: 'Ukrainian',
+  vi: 'Vietnamese',
 } as const
 
 export type TTSLanguage = keyof typeof TTS_LANGUAGES
+export type SupertonicLanguage = TTSLanguage
+export const SUPERTONIC_LANGUAGES = Object.keys(TTS_LANGUAGES) as readonly SupertonicLanguage[]
 
 const LOCALE_LABEL: Record<TTSLocale, string> = {
   'en-US': 'American English',
   'en-GB': 'British English',
   es: 'Spanish',
   fr: 'French',
-  multi: 'Supertonic · English, Korean, Spanish, Portuguese, French',
+  multi: 'Supertonic 3 · 31 languages',
 }
 
 export function voicesFor(size: TTSSize = DEFAULT_TTS_SIZE): TTSVoice[] {

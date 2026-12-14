@@ -1,5 +1,5 @@
 import type { Device, ProgressCallback, ProgressInfo, ResolvedDevice } from '../core/index.ts'
-import { resolveDevice, supportsShaderF16 } from '../core/device.ts'
+import { loadWithFallback, supportsShaderF16 } from '../core/device.ts'
 import { imageToPipelineInput } from '../core/pipeline.ts'
 import { toProgressInfo } from '../core/progress.ts'
 
@@ -181,15 +181,7 @@ export class ImageCaptioner {
     if (this.#model) return
     if (this.#loading) return this.#loading
 
-    this.#loading = (async () => {
-      const preferred = await resolveDevice(this.#device)
-      try {
-        await this.#loadOn(preferred)
-      } catch (err) {
-        if (preferred === 'wasm' || this.#device === 'wasm') throw err
-        await this.#loadOn('wasm')
-      }
-    })()
+    this.#loading = loadWithFallback(this.#device, (device) => this.#loadOn(device))
 
     try {
       await this.#loading
@@ -206,6 +198,7 @@ export class ImageCaptioner {
       device === 'webgpu' ? supportsShaderF16() : Promise.resolve(false),
     ])
     env.allowLocalModels = false
+    env.allowRemoteModels = true
 
     const progress_callback = (data: Record<string, unknown>) => {
       this.#onProgress?.(toProgressInfo(data))

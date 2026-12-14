@@ -28,6 +28,7 @@ let stream: MediaStream | null = null
 let live = false
 let starting = false
 let liveToken = 0
+let cancelFrame: (() => void) | null = null
 const frameCanvas = document.createElement('canvas')
 const frameCtx = frameCanvas.getContext('2d', { willReadFrequently: true })
 
@@ -167,8 +168,8 @@ async function ensureModel() {
 
 function grabFrame(): HTMLCanvasElement | null {
   if (!videoEl || !frameCtx || !videoEl.videoWidth) return null
-  frameCanvas.width = videoEl.videoWidth
-  frameCanvas.height = videoEl.videoHeight
+  if (frameCanvas.width !== videoEl.videoWidth) frameCanvas.width = videoEl.videoWidth
+  if (frameCanvas.height !== videoEl.videoHeight) frameCanvas.height = videoEl.videoHeight
   frameCtx.drawImage(videoEl, 0, 0)
   return frameCanvas
 }
@@ -196,32 +197,59 @@ async function runDetect() {
   )
 }
 
-async function loopLive(token: number) {
-  while (live && token === liveToken) {
-    const frame = grabFrame()
-    if (!frame || !detector) {
-      await new Promise((r) => setTimeout(r, 40))
-      continue
+function loopLive(token: number) {
+  const video = videoEl
+  if (!video) return
+  let processing = false
+  let lastStart = 0
+  let lastVideoTime = -1
+
+  // Keep only the newest camera frame. A fast GPU can otherwise run inference
+  // several times before the video has advanced, or keep running in a hidden tab.
+  const schedule = () => {
+    if (typeof video.requestVideoFrameCallback === 'function') {
+      const id = video.requestVideoFrameCallback(onFrame)
+      cancelFrame = () => video.cancelVideoFrameCallback(id)
+    } else {
+      const id = requestAnimationFrame(() => {
+        if (video.currentTime === lastVideoTime) return schedule()
+        lastVideoTime = video.currentTime
+        void onFrame()
+      })
+      cancelFrame = () => cancelAnimationFrame(id)
     }
+  }
+
+  async function onFrame() {
+    if (!live || token !== liveToken) return
+    schedule()
+    if (processing || document.hidden || !detector) return
+    const frame = grabFrame()
+    if (!frame) return
+    processing = true
     const t0 = performance.now()
+    const fps = lastStart ? 1000 / (t0 - lastStart) : 0
+    lastStart = t0
     try {
-      lastDetections = await detector.detect(frame)
+      const result = await detector.detect(frame)
+      if (token !== liveToken) return
+      lastDetections = result
+      const detections = result.filter((d) => d.score >= threshold)
+      if (timingEl) {
+        const rate = fps ? ` · ${fps.toFixed(1)} fps` : ''
+        timingEl.textContent = `${formatMs(performance.now() - t0)}${rate} · ${detections.length} objects`
+      }
+      draw(detections)
     } catch (err) {
       if (token !== liveToken) return
       ui.setError(err instanceof Error ? err.message : String(err))
       ui.setStatus('Error')
       stopWebcam()
-      return
+    } finally {
+      processing = false
     }
-    if (token !== liveToken) return
-    const detections = lastDetections.filter((d) => d.score >= threshold)
-    const dt = performance.now() - t0
-    const fps = dt > 0 ? 1000 / dt : 0
-    if (timingEl) timingEl.textContent = `${formatMs(dt)} · ${fps.toFixed(1)} fps · ${detections.length} objects`
-    draw(detections)
-    ui.setStatus('Live')
-    ui.setProgress(null)
   }
+  schedule()
 }
 
 function isAbortError(err: unknown): boolean {
@@ -229,6 +257,8 @@ function isAbortError(err: unknown): boolean {
 }
 
 function stopWebcam() {
+  cancelFrame?.()
+  cancelFrame = null
   liveToken += 1
   live = false
   starting = false
@@ -363,7 +393,7 @@ async function startWebcam() {
     if (token !== liveToken) return
 
     ui.setStatus('Live')
-    void loopLive(token)
+    loopLive(token)
   } finally {
     starting = false
     if (cam) cam.disabled = false

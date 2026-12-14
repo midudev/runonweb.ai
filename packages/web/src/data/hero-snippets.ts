@@ -47,7 +47,7 @@ const objects = await detector.detect(imageFile)
 
   ocr: `import { OCR } from 'runonweb/ocr'
 
-const ocr = new OCR({ size: 'small' })
+const ocr = new OCR()
 await ocr.load()
 
 const { text, lines } = await ocr.read(imageFile)
@@ -96,11 +96,11 @@ const { text } = await emojifier.emojify('I love pizza and my dog')
 
   tts: `import { TextToSpeech } from 'runonweb/tts'
 
-const tts = new TextToSpeech({ voice: 'af_heart' })
+const tts = new TextToSpeech({ size: 'multi' })
 await tts.load()
 
 for await (const { audio } of tts.speakStream('Hello from the browser')) {
-  play(audio) // 24 kHz PCM, as it arrives
+  play(audio) // 44.1 kHz PCM, as it arrives
 }`,
 
   image: `import { ImageGenerator } from 'runonweb/image'

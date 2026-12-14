@@ -1,5 +1,5 @@
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
-import { imageToPipelineInput, loadPipeline } from '../core/pipeline.ts'
+import { imageToPipelineInput, loadPipeline, visionOrEmbeddingDtype } from '../core/pipeline.ts'
 
 const DEFAULT_MODEL = 'onnx-community/depth-anything-v2-small'
 
@@ -58,7 +58,8 @@ export class DepthEstimator {
         model: this.#model,
         device: this.#device,
         // fp16 on WebGPU (~50 MB); q8 on WASM (~27 MB)
-        dtype: (d) => (d === 'webgpu' ? 'fp16' : 'q8'),
+        dtype: visionOrEmbeddingDtype,
+        retryFp32: this.#model === DEFAULT_MODEL,
         onProgress: this.#onProgress,
       })
       this.#pipe = pipe

@@ -74,9 +74,7 @@ export class Emojifier {
         model: this.#model,
         modelPath: this.#modelPath,
         device: this.#device,
-        // q8 everywhere: the whole model is 3.9 MB and encoder-decoder graphs fail on WebGPU.
         dtype: 'q8',
-        supportedDevices: ['wasm'],
         onProgress: this.#onProgress,
       })
       this.#pipe = pipe
@@ -92,9 +90,9 @@ export class Emojifier {
 
   /** Translate a sentence (English) into a short emoji sequence. */
   async emojify(text: string): Promise<EmojiResult> {
+    if (!text.trim()) throw new Error('Text is empty')
     await this.load()
     if (!this.#pipe) throw new Error('Emoji model failed to load')
-    if (!text.trim()) throw new Error('Text is empty')
 
     this.#onProgress?.({ status: 'translating' })
 

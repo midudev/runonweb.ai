@@ -592,6 +592,12 @@ async function j(e, t, n) {
   if (o && !a)
     try {
       let i = await o.getMeta?.(r);
+      // A sibling variant may already hold this exact file. Use its key for
+      // both the header and the tensor ranges, including partial downloads.
+      if (!i && t.alternateWeightKey) {
+        i = await o.getMeta?.(t.alternateWeightKey);
+        if (i) t = { ...t, cacheKey: t.alternateWeightKey };
+      }
       if (
         i &&
         i.header &&
@@ -13673,6 +13679,7 @@ async function loadPipelineFromSnapshot(
   {
     onProgress: r = null,
     fetch: i = null,
+    alternateWeightKeys,
     cacheStorage: a = null,
     cacheName: o = null,
     cache: s = void 0,
@@ -13686,6 +13693,7 @@ async function loadPipelineFromSnapshot(
 ) {
   let m = {
       fetch: i,
+      alternateWeightKeys,
       cacheStorage: a,
       cacheName: o,
       cache: s,
@@ -13832,7 +13840,7 @@ async function Oi(e, t, n) {
   }
 }
 async function ki(e, t, n = {}) {
-  return A(Ai(e, t), n);
+  return A(Ai(e, t), { ...n, alternateWeightKey: n.alternateWeightKeys?.[t] });
 }
 function Ai(e, t) {
   let n = e instanceof URL ? e.toString() : String(e);
@@ -13959,6 +13967,7 @@ var HF_BASE_URL = `https://huggingface.co`,
         s = await HttpPipeline.fromSnapshot(i, r, {
           onProgress: n.onProgress,
           fetch: n.fetch,
+          alternateWeightKeys: n.alternateWeightKeys,
           cacheStorage: n.cacheStorage,
           cacheName: n.cacheName ?? DEFAULT_CACHE_NAME,
           cache: n.cache,

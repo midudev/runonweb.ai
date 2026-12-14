@@ -7,7 +7,7 @@ import Button from '../../components/ui/Button.astro'
 import ImageDropzone from '../../components/models/ImageDropzone.astro'
 import { getModel } from '../../data/models'
 import { modelSeo } from '../../lib/seo'
-import { OCR_SIZES, type OCRSize } from 'runonweb/ocr/sizes'
+import { DEFAULT_OCR_SIZE, OCR_SIZES, type OCRSize } from 'runonweb/ocr/sizes'
 
 const model = getModel('ocr')
 if (!model) throw new Error('Model ocr not found')
@@ -31,7 +31,7 @@ const sizes = (['tiny', 'small', 'medium'] as OCRSize[]).map((id) => ({
               <button
                 type="button"
                 data-ocr-size={s.id}
-                aria-pressed={s.id === 'small' ? 'true' : 'false'}
+                aria-pressed={s.id === DEFAULT_OCR_SIZE ? 'true' : 'false'}
                 class="btn btn-soft h-auto flex-col items-start gap-1 px-3 py-2.5 text-left aria-pressed:bg-fg/15 aria-pressed:ring-1 aria-pressed:ring-line-2"
               >
                 <span class="font-sans text-[13px] font-semibold">

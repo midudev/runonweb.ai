@@ -1,4 +1,4 @@
-import { OCR, OCR_SIZES, type OCRLine, type OCRSize } from 'runonweb/ocr'
+import { OCR, DEFAULT_OCR_SIZE, OCR_SIZES, type OCRLine, type OCRSize } from 'runonweb/ocr'
 import { bindImagePicker, bindSamples, createDemoUI, createUrlPool, formatMs, onDemoPage } from './ui.ts'
 
 onDemoPage('ocr', () => {
@@ -17,7 +17,7 @@ const tip = ui.el('tip')
 let activeHit: HTMLElement | null = null
 const sizeButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-ocr-size]')]
 
-let size: OCRSize = 'small'
+let size: OCRSize = DEFAULT_OCR_SIZE
 let ocr: OCR | null = null
 let selectedFile: File | null = null
 // Latest photo wins. Overlapping WebGPU OrtRuns make ONNX Runtime throw

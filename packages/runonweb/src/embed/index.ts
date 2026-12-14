@@ -1,5 +1,5 @@
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
-import { loadPipeline } from '../core/pipeline.ts'
+import { loadPipeline, visionOrEmbeddingDtype } from '../core/pipeline.ts'
 
 const DEFAULT_MODEL = 'Xenova/all-MiniLM-L6-v2'
 
@@ -65,7 +65,8 @@ export class TextEmbedder {
         device: this.#device,
         // fp16 on WebGPU (~45 MB); q8 on WASM (~23 MB).
         // q8 on WebGPU produces garbage similarities. Never use it there.
-        dtype: (d) => (d === 'webgpu' ? 'fp16' : 'q8'),
+        dtype: visionOrEmbeddingDtype,
+        retryFp32: this.#model === DEFAULT_MODEL,
         onProgress: this.#onProgress,
       })
       this.#pipe = pipe
@@ -80,12 +81,12 @@ export class TextEmbedder {
   }
 
   async embed(text: string | string[]): Promise<EmbedResult> {
+    const inputs = Array.isArray(text) ? text : [text]
+    if (inputs.length === 0) throw new Error('No text provided')
     await this.load()
     if (!this.#pipe) throw new Error('TextEmbedder model failed to load')
 
     this.#onProgress?.({ status: 'embedding' })
-    const inputs = Array.isArray(text) ? text : [text]
-    if (inputs.length === 0) throw new Error('No text provided')
 
     let embeddings: Float32Array[]
     if (inputs.length === 1) {

@@ -2,7 +2,7 @@ import type { Device, ProgressCallback, ProgressInfo, ResolvedDevice } from '../
 import { resolveDevice, takeOrtTurn } from '../core/device.ts'
 import { CACHE_NAME } from '../core/cache.ts'
 import { createModelDownloader } from '../core/download.ts'
-import { ORT_WASM } from '../core/ort.ts'
+import { loadOrtForDevice, type OrtApi } from '../core/ort.ts'
 import {
   toAnswers,
   toRecord,
@@ -89,7 +89,7 @@ type KevConfig = {
   }
 }
 
-type Ort = typeof import('onnxruntime-web/webgpu')
+type Ort = OrtApi
 type OrtTensor = import('onnxruntime-web').Tensor
 type OrtSession = import('onnxruntime-web').InferenceSession
 type Tokenizer = { encode: (text: string, opts?: { add_special_tokens?: boolean }) => number[] }
@@ -347,12 +347,11 @@ async function scoreRows(rt: Runtime, enc: Encoded, temperature: number): Promis
   const { ort, session } = rt
   const Ls = enc.state.length
   const owned: OrtTensor[] = []
-  const dropOutputs = (out: Record<string, OrtTensor>, keep?: Set<string>) => {
-    for (const [name, t] of Object.entries(out)) if (name !== 'hidden_states' && !keep?.has(name)) disposeTensor(t)
-  }
   try {
-    const stateOut = await takeOrtTurn(() => session.run({ ...tokenFeeds(ort, enc.state, 0), ...rt.empty }))
-    disposeTensor(stateOut.hidden_states)
+    // Only the prefix cache is reused. Each question needs just its hidden states.
+    const stateOut = await takeOrtTurn(() =>
+      session.run({ ...tokenFeeds(ort, enc.state, 0), ...rt.empty }, [...rt.pastFor.keys()])
+    )
     const past: Record<string, OrtTensor> = {}
     for (const [present, pastName] of rt.pastFor) {
       const t = stateOut[present]
@@ -363,13 +362,14 @@ async function scoreRows(rt: Runtime, enc: Encoded, temperature: number): Promis
 
     const probs: Float64Array[] = []
     for (const row of enc.rows) {
-      const out = await takeOrtTurn(() => session.run({ ...tokenFeeds(ort, row.ids, Ls), ...past }))
+      const out = await takeOrtTurn(() =>
+        session.run({ ...tokenFeeds(ort, row.ids, Ls), ...past }, ['hidden_states'])
+      )
       try {
         const hidden = (await out.hidden_states!.getData()) as Float32Array
         probs.push(readout(rt, hidden, row, temperature))
       } finally {
         disposeTensor(out.hidden_states)
-        dropOutputs(out)
       }
     }
     return probs
@@ -391,7 +391,7 @@ async function loadRuntime(base: string, device: ResolvedDevice, onProgress?: Pr
   const download = createModelDownloader(CACHE_NAME, { onProgress, progress: 'both' })
   const transformersPromise = import('@huggingface/transformers')
   // Preload ORT runtime in parallel with network/cache reads
-  void loadOrt(device).catch(() => undefined)
+  void loadOrtForDevice(device).catch(() => undefined)
 
   const text = new TextDecoder()
   const config = JSON.parse(text.decode(await download(`${base}kev.json`))) as KevConfig
@@ -450,7 +450,7 @@ async function loadRuntime(base: string, device: ResolvedDevice, onProgress?: Pr
   // External data is referenced by file name, relative to the .onnx file.
   const externalData = dataFiles.map((file, i) => ({ path: file.split('/').pop()!, data: data[i]! }))
   const create = async (ep: ResolvedDevice) => {
-    const ort = await loadOrt(ep)
+    const ort = await loadOrtForDevice(ep)
     const session = await ort.InferenceSession.create(model!, {
       executionProviders: [ep],
       externalData,
@@ -478,23 +478,4 @@ async function loadRuntime(base: string, device: ResolvedDevice, onProgress?: Pr
 
   onProgress?.({ status: 'ready', progress: 100 })
   return { ...runtime, tokenizer, config, head: headW, pastFor, device: resolved }
-}
-
-const ortModules = new Map<ResolvedDevice, Promise<Ort>>()
-
-/**
- * One ONNX Runtime Web build per backend. `onnxruntime-web/webgpu` is the native WebGPU EP: it runs 8-bit
- * MatMulNBits, which the JSEP build in the default entry rejects, but its CPU side lacks GatherBlockQuantized
- * (the int4 embeddings). `onnxruntime-web/wasm` has every CPU kernel the model needs.
- */
-function loadOrt(ep: ResolvedDevice): Promise<Ort> {
-  let mod = ortModules.get(ep)
-  if (!mod) {
-    mod = (ep === 'webgpu' ? import('onnxruntime-web/webgpu') : import('onnxruntime-web/wasm')).then((ort) => {
-      if (typeof document !== 'undefined') ort.env.wasm.wasmPaths = ORT_WASM
-      return ort as Ort
-    })
-    ortModules.set(ep, mod)
-  }
-  return mod
 }

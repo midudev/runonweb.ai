@@ -6,11 +6,25 @@ type ESpeakInstance = {
 }
 
 type ESpeakFactory = (opts: {
-  locateFile?: (file: string) => string
+  instantiateWasm: (
+    imports: WebAssembly.Imports,
+    receive: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void
+  ) => Record<string, never>
   arguments?: string[]
 }) => Promise<ESpeakInstance>
 
-let factory: ESpeakFactory | null = null
+let espeak: Promise<{ factory: ESpeakFactory; module: WebAssembly.Module }> | undefined
+
+async function loadEspeak() {
+  const [js, response] = await Promise.all([import(/* @vite-ignore */ ESPEAK_JS), fetch(ESPEAK_WASM)])
+  if (!response.ok) throw new Error(`Could not load eSpeak-NG (${response.status})`)
+  const canStream = typeof WebAssembly.compileStreaming === 'function' &&
+    response.headers.get('content-type') === 'application/wasm'
+  const module = canStream
+    ? await WebAssembly.compileStreaming(response)
+    : await WebAssembly.compile(await response.arrayBuffer())
+  return { factory: js.default as ESpeakFactory, module }
+}
 
 /**
  * Convert text to IPA for Kokoro. English uses `phonemizer` with Kokoro's text normalization
@@ -132,13 +146,20 @@ function pointNum(match: string): string {
 }
 
 async function phonemizeEspeak(text: string, lang: string): Promise<string> {
-  if (!factory) {
-    const mod = (await import(/* @vite-ignore */ ESPEAK_JS)) as { default: ESpeakFactory }
-    factory = mod.default
-  }
-  const instance = await factory({
-    locateFile: (file) => (file.endsWith('.wasm') ? ESPEAK_WASM : file),
-    arguments: ['--phonout', 'generated', '-q', '-b=1', '--ipa=3', '-v', lang, text],
+  // Share the compiled module, but give each sentence its own arguments and output file.
+  espeak ??= loadEspeak().catch((err) => {
+    espeak = undefined
+    throw err
+  })
+  const { factory, module } = await espeak
+  const instance = await new Promise<ESpeakInstance>((resolve, reject) => {
+    factory({
+      instantiateWasm(imports, receive) {
+        WebAssembly.instantiate(module, imports).then((wasm) => receive(wasm, module)).catch(reject)
+        return {}
+      },
+      arguments: ['--phonout', 'generated', '-q', '-b=1', '--ipa=3', '-v', lang, text],
+    }).then(resolve, reject)
   })
   return instance.FS.readFile('generated', { encoding: 'utf8' }).replace(/\s+/g, ' ').trim()
 }

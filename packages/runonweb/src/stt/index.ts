@@ -1,8 +1,18 @@
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
-import { loadPipeline } from '../core/pipeline.ts'
+import { supportsShaderF16 } from '../core/device.ts'
+import { loadPipeline, type DType } from '../core/pipeline.ts'
 
 const DEFAULT_MODEL = 'onnx-community/whisper-tiny.en'
+const MULTILINGUAL_TINY = 'onnx-community/whisper-tiny'
 const SAMPLE_RATE = 16_000
+
+// Half precision on the encoder can cause long repetitions. The English-only
+// decoder has a different graph and cannot start in fp16 with this runtime.
+async function multilingualDtype(device: 'webgpu' | 'wasm'): Promise<DType> {
+  if (device === 'wasm') return 'q8'
+  if (!(await supportsShaderF16())) return 'fp32'
+  return { encoder_model: 'fp32', decoder_model_merged: 'fp16' }
+}
 
 export type STTOptions = {
   /** Hugging Face model id. Defaults to a small English Whisper. */
@@ -101,6 +111,8 @@ export class SpeechToText {
         task: 'automatic-speech-recognition',
         model: this.#model,
         device: this.#device,
+        dtype: this.#model === MULTILINGUAL_TINY ? multilingualDtype : undefined,
+        retryFp32: this.#model === MULTILINGUAL_TINY,
         onProgress: this.#onProgress,
       })
       this.#pipe = pipe as unknown as ASRPipeline
@@ -119,6 +131,12 @@ export class SpeechToText {
    * Pass `onPartial` to receive words as they are generated.
    */
   async transcribe(audio: STTAudioInput, options?: TranscribeOptions): Promise<STTResult> {
+    const language = options?.language ?? this.#language
+    const englishOnly = this.#model === DEFAULT_MODEL
+    if (englishOnly && (options?.task === 'translate' || (language && !/^(en|english)$/i.test(language)))) {
+      throw new Error('Use a multilingual model such as onnx-community/whisper-tiny for this language or task')
+    }
+
     await this.load()
     if (!this.#pipe) throw new Error('SpeechToText model failed to load')
 
@@ -132,15 +150,14 @@ export class SpeechToText {
     const base: Record<string, unknown> = {
       chunk_length_s: 30,
       stride_length_s: 5,
-      // Always transcribe unless asked otherwise. Multilingual Whisper will
-      // otherwise slip into "translate to English" when language is unknown.
-      task: options?.task ?? 'transcribe',
       // Without this, a clip that ends mid-word throws and the retry can come
       // back empty after the streamer already showed text.
       force_full_sequences: false,
     }
-    const language = options?.language ?? this.#language
-    if (language) base.language = language
+    // English-only Whisper rejects both tokens. Multilingual Whisper defaults
+    // to transcription when the task token is omitted.
+    if (!englishOnly && language) base.language = language
+    if (options?.task === 'translate') base.task = 'translate'
 
     const run = async (stream: boolean) => {
       const streamer =
@@ -157,8 +174,9 @@ export class SpeechToText {
 
     let raw: RawResult | RawResult[]
     try {
-      raw = await run(true)
-    } catch {
+      raw = await run(Boolean(onPartial))
+    } catch (error) {
+      if (!onPartial) throw error
       raw = await run(false)
     }
 

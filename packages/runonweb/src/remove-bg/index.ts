@@ -82,26 +82,15 @@ export class RemoveBackground {
     if (this.#loading) return this.#loading
 
     this.#loading = (async () => {
-      const load = (device: Device) =>
-        loadPipeline({
-          task: 'background-removal',
-          model: this.#model,
-          device,
-          // BEN2 ships fp16 only (~219 MB).
-          dtype: 'fp16',
-          onProgress: this.#onProgress,
-        })
-
-      try {
-        const { pipe, device } = await load(this.#device)
-        this.#pipe = pipe as unknown as BackgroundRemovalPipeline
-        this.#resolvedDevice = device
-      } catch (err) {
-        if (this.#device === 'wasm') throw err
-        const { pipe, device } = await load('wasm')
-        this.#pipe = pipe as unknown as BackgroundRemovalPipeline
-        this.#resolvedDevice = device
-      }
+      const { pipe, device } = await loadPipeline({
+        task: 'background-removal',
+        model: this.#model,
+        device: this.#device,
+        dtype: 'fp16',
+        onProgress: this.#onProgress,
+      })
+      this.#pipe = pipe as unknown as BackgroundRemovalPipeline
+      this.#resolvedDevice = device
     })()
 
     try {

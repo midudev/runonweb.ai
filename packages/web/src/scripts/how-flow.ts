@@ -33,11 +33,11 @@ const examples: Record<Example, {
   text: {
     modulePath: 'runonweb/tts',
     modelName: 'Voice',
-    baseModel: 'Kokoro 82M',
+    baseModel: 'Supertonic 3',
     task: 'Synthesizes spoken audio from text.',
     output: 'audio',
-    gpuDtype: 'fp32',
-    wasmDtype: 'q8',
+    gpuDtype: 'fp16',
+    wasmDtype: 'fp32 + q8',
   },
 }
 

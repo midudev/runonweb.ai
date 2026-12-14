@@ -1,4 +1,4 @@
-export type WebGPULevel = 'required' | 'recommended' | 'optional' | 'none'
+export type WebGPULevel = 'required' | 'recommended' | 'optional' | 'opt-in' | 'none'
 export type ModelInput = 'audio' | 'image' | 'text'
 export type ModelStatus = 'available' | 'beta'
 
@@ -14,7 +14,7 @@ export type Weights = {
   license: string
   /** Link to the original model card. */
   sourceUrl: string
-  /** Approximate first-download size as "WebGPU / WASM". */
+  /** Approximate first download, WebGPU / WASM unless labeled. */
   size: string
   /** Quantization actually used per backend. */
   runsOn: string
@@ -107,23 +107,23 @@ export const models: Model[] = [
     ],
     bench: { webgpu: '~0.6 s', wasm: '~2 s' },
     notes: [
-      'Default size is `small` (~31 MB): the best size/quality trade-off. Pass `tiny` (~6 MB) or `medium` (~139 MB).',
-      '`small` and `medium` cover 50 languages (Chinese, English, Japanese, Latin). `tiny` is Chinese + English.',
+      'Default size is `tiny` (~6 MB). For difficult scans, try `small` (~31 MB) or `medium` (~139 MB).',
+      '`tiny` covers 49 languages, including English, Spanish, French and Chinese. `small` and `medium` also support Japanese.',
       'Each line comes back with a box and a confidence score.',
     ],
     weights: {
-      id: 'PaddlePaddle/PP-OCRv6_small_det_onnx',
+      id: 'PaddlePaddle/PP-OCRv6_tiny_det_onnx',
       baseModel: 'PP-OCRv6',
       author: 'PaddlePaddle',
       license: 'Apache-2.0',
       sourceUrl: 'https://huggingface.co/collections/PaddlePaddle/pp-ocrv6',
-      size: '~31 MB (small) · tiny ~6 MB · medium ~139 MB',
+      size: '~6 MB (tiny) · small ~31 MB · medium ~139 MB',
       runsOn: 'fp32 on WebGPU · fp32 on WASM',
     },
     usageSnippet: `import { OCR } from 'runonweb/ocr'
 
 const ocr = new OCR({
-  size: 'small', // tiny | small | medium
+  size: 'tiny', // default · small | medium
   onProgress: (info) => console.log(info.status, info.progress),
 })
 
@@ -145,7 +145,7 @@ ocr.dispose()`,
     packagePath: 'runonweb/remove-bg',
     input: 'image',
     status: 'available',
-    webgpu: 'none',
+    webgpu: 'recommended',
     hue: '#ff8f5e',
     icon: [
       '++++++++++++',
@@ -165,12 +165,12 @@ ocr.dispose()`,
       { kind: 'image', label: 'Man & car', src: '/samples/man-car.jpg' },
       { kind: 'image', label: 'Corgi', src: '/samples/corgi.jpg' },
     ],
-    bench: { wasm: '~15 s' },
+    bench: { webgpu: '~0.6 s', wasm: '~15 s' },
     notes: [
       'BEN2 (2025) is a general background eraser: hair, fur, products and hard edges, not just portraits.',
       '~219 MB of fp16 weights, cached after the first download.',
       'Output is a PNG Blob with alpha, same size as the input.',
-      'Runs on WASM. WebGPU dies in BEN2’s LayerNorm shader (fp16 activation, fp32 scale and bias) on current onnxruntime-web. The fix is upstream (onnxruntime#32629, 2026-09-22) and not published yet.',
+      'BEN2 can fall back to WebAssembly if the WebGPU backend cannot load its mixed-precision LayerNorm shader.',
       'Sample photos: Messi by Bryan Berlin (CC BY-SA 4.0), alfajores by V!NZ (CC BY-SA 3.0). Both resized.',
     ],
     weights: {
@@ -180,7 +180,7 @@ ocr.dispose()`,
       license: 'MIT',
       sourceUrl: 'https://huggingface.co/PramaLLC/BEN2',
       size: '~219 MB',
-      runsOn: 'fp16 on WASM',
+      runsOn: 'fp16 on WebGPU and WASM',
     },
     usageSnippet: `import { RemoveBackground } from 'runonweb/remove-bg'
 
@@ -236,19 +236,19 @@ remover.dispose()`,
     bench: { webgpu: '0.4 s / 11 s audio', wasm: '1.6 s / 11 s audio' },
     notes: [
       'English-only by default. Pass `model` (e.g. `onnx-community/whisper-tiny`) and `language` (`es`, `ja`…) for a multilingual Whisper variant. Without `language`, tiny often guesses English and the transcript comes out translated. The live demo always uses `task: "transcribe"` and lets you pick the language.',
-      'WebGPU is several times faster; WASM works everywhere else.',
+      'Multilingual Tiny keeps the encoder in fp32 and uses an fp16 decoder on compatible GPUs (~95 MB). Other GPUs use fp32 (~154 MB).',
       'Audio is decoded and resampled to 16 kHz mono in the browser.',
       'Pass `timestamps: "segment"` for each phrase with the model\'s start and end, in seconds. `"word"` (or `true`) splits those phrases into words and keeps every word inside its phrase. This ONNX Whisper has no cross-attentions, so it cannot time a word on its own. Omit `timestamps` and `chunks` is empty.',
       'Pass `onPartial` to receive words as they are generated.',
     ],
     weights: {
-      id: 'onnx-community/whisper-tiny.en',
-      baseModel: 'Whisper tiny.en',
+      id: 'onnx-community/whisper-tiny',
+      baseModel: 'Whisper tiny',
       author: 'OpenAI',
       license: 'Apache-2.0',
-      sourceUrl: 'https://huggingface.co/openai/whisper-tiny.en',
-      size: '~154 MB / ~44 MB',
-      runsOn: 'fp32 on WebGPU · q8 on WASM',
+      sourceUrl: 'https://huggingface.co/openai/whisper-tiny',
+      size: '~95 MB / ~44 MB (demo) · English ~154 MB / ~44 MB',
+      runsOn: 'fp32 + fp16 on compatible GPUs · q8 on WASM',
     },
     usageSnippet: `import { SpeechToText } from 'runonweb/stt'
 
@@ -371,7 +371,7 @@ captioner.dispose()`,
       license: 'Apache-2.0',
       sourceUrl: 'https://huggingface.co/depth-anything/Depth-Anything-V2-Small',
       size: '~50 MB / ~27 MB',
-      runsOn: 'fp16 on WebGPU · q8 on WASM',
+      runsOn: 'fp16 or fp32 on WebGPU · q8 on WASM',
     },
     usageSnippet: `import { DepthEstimator } from 'runonweb/depth'
 
@@ -395,7 +395,7 @@ estimator.dispose()`,
     packagePath: 'runonweb/detect',
     input: 'image',
     status: 'available',
-    webgpu: 'none',
+    webgpu: 'opt-in',
     hue: '#ff5fa8',
     icon: [
       '##........##',
@@ -413,10 +413,10 @@ estimator.dispose()`,
       { kind: 'image', label: 'Cats', src: '/samples/cats.jpg' },
       { kind: 'image', label: 'Airport', src: '/samples/airport.jpg' },
     ],
-    bench: { wasm: '~1 s' },
+    bench: { webgpu: '~28 ms', wasm: '~0.68 s' },
     notes: [
       'RF-DETR Nano (2025). 80 COCO classes: people, cars, animals, furniture and more.',
-      'WASM only for now. WebGPU is skipped: this ONNX export collapses confidence scores.',
+      'The demo and SDK default to WASM (~29 MB). For faster repeated detection, pass `device: "webgpu"` in the SDK to load the fp32 weights (~108 MB).',
       'Boxes are returned in pixel coordinates of the original image.',
       'Tune `threshold` to trade recall for precision.',
     ],
@@ -426,8 +426,8 @@ estimator.dispose()`,
       author: 'Roboflow',
       license: 'Apache-2.0',
       sourceUrl: 'https://github.com/roboflow/rf-detr',
-      size: '~29 MB',
-      runsOn: 'q8 on WASM',
+      size: '~29 MB WASM · ~108 MB WebGPU',
+      runsOn: 'fp32 on WebGPU · q8 on WASM',
     },
     usageSnippet: `import { ObjectDetector } from 'runonweb/detect'
 
@@ -496,7 +496,7 @@ detector.dispose()`,
       license: 'Apache-2.0',
       sourceUrl: 'https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2',
       size: '~46 MB / ~24 MB',
-      runsOn: 'fp16 on WebGPU · q8 on WASM',
+      runsOn: 'fp16 or fp32 on WebGPU · q8 on WASM',
     },
     usageSnippet: `import { TextEmbedder, cosineSimilarity } from 'runonweb/embed'
 
@@ -733,12 +733,12 @@ classifier.dispose()`,
     ],
     bench: { wasm: '~0.1 s / sentence' },
     notes: [
+      'Firefox Translations requires WASM. In the SDK, pass `model: "Xenova/m2m100_418M"` for a multilingual model that uses WebGPU when available (~640 MB).',
       'Marian NMT students distilled from a larger teacher, run through the Bergamot WASM runtime (int8 GEMM, single worker, no COOP/COEP headers needed).',
       '`base-memory` when available (≈37 MB, on par with cloud translators within ~5% COMET), `tiny` for the rest (≈22 MB). `PAIRS` lists every pair with size and COMET score.',
       'Pairs without a direct model pivot through English: `es → fr` loads `es-en` and `en-fr`.',
       'Pass `html: true` to translate markup while keeping the tags in place.',
       'Codes are BCP 47: `zh` is Simplified Chinese, `zh-Hant` Traditional. One `Translator` can serve many pairs; new pairs download on demand.',
-      'Prefer one model for 100 languages? Pass `model: "Xenova/m2m100_418M"` (MIT, ~640 MB, Transformers.js, slower).',
     ],
     weights: {
       id: 'midudev/firefox-translations',
@@ -871,7 +871,7 @@ cleaner.dispose()`,
     packagePath: 'runonweb/emoji',
     input: 'text',
     status: 'beta',
-    webgpu: 'none',
+    webgpu: 'recommended',
     hue: '#ffd83d',
     icon: [
       '....####....',
@@ -889,7 +889,7 @@ cleaner.dispose()`,
       { kind: 'text', label: 'Rainy day', text: 'It is raining and I forgot my umbrella' },
       { kind: 'text', label: 'Beach', text: 'I am so tired of work, I need a vacation on the beach' },
     ],
-    bench: { wasm: '10 ms / sentence' },
+    bench: { webgpu: '~47 ms / sentence', wasm: '~4 ms / sentence' },
     notes: [
       'Trained from scratch: a 3-layer T5 (d_model 128, 8k shared vocab) on ~490k text/emoji pairs from the Text2Emoji dataset. Recipe in `training/text2emoji`.',
       'English input. Output is a short sequence of distinct emojis; `maxEmojis` caps the length (default 12).',
@@ -902,7 +902,7 @@ cleaner.dispose()`,
       license: 'MIT',
       sourceUrl: 'https://huggingface.co/datasets/KomeijiForce/Text2Emoji',
       size: '~4 MB',
-      runsOn: 'q8 on WASM',
+      runsOn: 'q8 on WebGPU and WASM',
     },
     usageSnippet: `import { Emojifier } from 'runonweb/emoji'
 
@@ -922,7 +922,7 @@ emojifier.dispose()`,
     task: 'Text-to-Speech',
     tagline: 'Natural speech, generated locally.',
     description:
-      'Synthesize speech from text on-device. Three sizes: Kokoro 82M for English, Spanish and French, Supertonic 2 for English, Korean, Spanish, Portuguese and French at 44.1 kHz, or KittenTTS nano at ~28 MB. Stream PCM as it is generated, or download a WAV.',
+      'Synthesize speech from text on-device. Try Supertonic 3 in 31 languages at 44.1 kHz, Kokoro for English, Spanish and French, or KittenTTS nano for a smaller English download. Stream PCM as it is generated, or download a WAV.',
     packagePath: 'runonweb/tts',
     input: 'text',
     status: 'beta',
@@ -945,41 +945,38 @@ emojifier.dispose()`,
       { kind: 'text', label: 'Español', text: 'Hola desde el navegador. Esta voz se generó en tu dispositivo, sin enviar nada a un servidor.', extra: 'es' },
       { kind: 'text', label: 'Português', text: 'Olá do navegador. Esta voz foi gerada no seu dispositivo, sem enviar nada para um servidor.', extra: 'pt' },
       { kind: 'text', label: 'Français', text: 'Bonjour depuis le navigateur. Cette voix a été générée sur votre appareil, rien n’a quitté la page.', extra: 'fr' },
+      { kind: 'text', label: '日本語', text: 'こんにちは。この音声はブラウザで生成されました。', extra: 'ja' },
       { kind: 'text', label: '한국어', text: '브라우저에서 인사드립니다. 이 목소리는 서버로 아무것도 보내지 않고 기기에서 생성되었습니다.', extra: 'ko' },
     ],
-    bench: { webgpu: '0.7 s / sentence', wasm: '~3 s / sentence' },
+    bench: { webgpu: '~0.08 s / sentence', wasm: '~2.8 s / sentence' },
     notes: [
-      'Default `small` is Kokoro 82M (StyleTTS 2): American, British, Spanish and French. Runs on Transformers.js directly, no `kokoro-js`. fp32 on WebGPU (fp16 gives NaN on the v4 runtime), q8 on WASM.',
-      'Pass `size: "multi"` for Supertonic 2 (Supertone, 2026): one ~263 MB model for English, Korean, Spanish, Portuguese and French at 44.1 kHz, 10 preset voices (`st_f1`…`st_m5`). Pass `language` per call.',
-      'Supertonic 2 is OpenRAIL-M: open weights with use restrictions (no impersonation, no deception, no illegal use). The rest of the TTS sizes are Apache-2.0.',
-      'Pass `size: "tiny"` for KittenTTS nano (~28 MB, 8 English voices, WASM).',
+      'The SDK defaults to `small` for Kokoro 82M with American, British, Spanish and French voices. Runs on Transformers.js directly, no `kokoro-js`. fp32 on WebGPU (fp16 gives NaN on the v4 runtime), q8 on WASM.',
+      'This demo starts with Supertonic 3 (`size: "multi"`). Choose any of its 10 voices in 31 languages. Set `language` per call. WebGPU without shader-f16 uses fp32 (~398 MB).',
+      'Supertonic 3 uses OpenRAIL-M with use restrictions (no impersonation, no deception, no illegal use). The rest of the TTS sizes are Apache-2.0.',
+      'Pass `size: "tiny"` for KittenTTS nano with 8 English voices. It defaults to WASM (~28 MB). Pass `device: "webgpu"` for faster speech with a larger download (~60 MB).',
       'Audio streams sentence by sentence via `speakStream`. WebGPU is several times faster on `small` and `multi`; WASM works everywhere.',
       'Pass `voice` to pick a speaker (`af_heart` / `bella` / `st_f1`). Kokoro Spanish and French download a local eSpeak-NG WASM (~18 MB) on first use. Nothing is uploaded.',
     ],
     weights: {
-      id: 'onnx-community/Kokoro-82M-v1.0-ONNX',
-      baseModel: 'Kokoro 82M',
-      author: 'hexgrad',
+      id: 'open-world-group/Supertonic-3-ONNX',
+      baseModel: 'Supertonic 3',
+      author: 'Supertone',
       license: 'Apache-2.0 · OpenRAIL-M (multi)',
-      sourceUrl: 'https://huggingface.co/hexgrad/Kokoro-82M',
-      size: '~326 MB / ~93 MB (small) · multi ~263 MB · tiny ~28 MB',
-      runsOn: 'fp32 on WebGPU · q8 on WASM (multi is fp32, tiny is WASM)',
+      sourceUrl: 'https://huggingface.co/supertone-oss-archive/supertonic-3',
+      size: '~200 MB / ~207 MB (multi) · small ~326 MB / ~93 MB · tiny ~28 MB (WASM)',
+      runsOn: 'Multi uses fp16 on compatible GPUs and fp32 + q8 on WASM',
     },
     usageSnippet: `import { TextToSpeech } from 'runonweb/tts'
 
-const tts = new TextToSpeech({ size: 'small', voice: 'af_heart' })
+const tts = new TextToSpeech({ size: 'multi', voice: 'st_f1' })
 await tts.load()
 
 for await (const chunk of tts.speakStream('Hello from the browser')) {
-  // chunk.audio is 24 kHz PCM. Play as it arrives
+  // chunk.audio is 44.1 kHz PCM. Play as it arrives
 }
 
-const wav = await tts.speakToBlob('Hola mundo', { voice: 'ef_dora' })
+const wav = await tts.speakToBlob('Hola mundo', { language: 'es' })
 new Audio(URL.createObjectURL(wav)).play()
-
-// Supertonic 2: one model, five languages, 44.1 kHz
-const multi = new TextToSpeech({ size: 'multi', voice: 'st_f1' })
-const pt = await multi.speakToBlob('Olá do navegador', { language: 'pt' })
 
 tts.dispose()`,
   },
@@ -1014,10 +1011,10 @@ tts.dispose()`,
     bench: { webgpu: '~10–40 s · 512²' },
     notes: [
       'Bonsai Image 4B (Prism ML, 2026) is a 1-bit / 1.58-bit FLUX.2 Klein deployment. WebGPU only. There is no WASM path.',
-      'Default `binary` is the smaller payload (~3.4 GB). Pass `size: "ternary"` (~3.9 GB) for the quality-oriented weights.',
+      'Default `binary` is the smaller payload (~2.85 GB). Pass `size: "ternary"` (~3.28 GB) for the quality-oriented weights.',
       'Tuned for 4 FlowMatch-Euler steps at guidance 1.0. More steps rarely help and can add artifacts. Negative prompts are not used.',
       'Default output is 512×512. Native training resolution is 1024×1024; sides must be multiples of 16 (32 recommended).',
-      'First download is several gigabytes and is cached in IndexedDB. Chromium + a recent GPU is required.',
+      'Both sizes reuse about 1.87 GB of weights in IndexedDB. Switching from binary to ternary downloads about 1.41 GB more.',
     ],
     weights: {
       id: 'prism-ml/bonsai-image-binary-4B-mlx-1bit',
@@ -1025,7 +1022,7 @@ tts.dispose()`,
       author: 'Prism ML',
       license: 'Apache-2.0',
       sourceUrl: 'https://huggingface.co/prism-ml/bonsai-image-binary-4B-mlx-1bit',
-      size: '~3.4 GB (binary) · ternary ~3.9 GB',
+      size: '~2.85 GB (binary) · ternary ~3.28 GB',
       runsOn: '1-bit / 1.58-bit on WebGPU',
     },
     usageSnippet: `import { ImageGenerator } from 'runonweb/image'

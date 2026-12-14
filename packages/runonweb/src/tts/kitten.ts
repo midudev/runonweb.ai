@@ -1,11 +1,12 @@
-import { KITTEN_CACHE_NAME, takeOrtTurn, type ProgressCallback } from '../core/index.ts'
+import { KITTEN_CACHE_NAME, takeOrtTurn, type Device, type ProgressCallback, type ResolvedDevice } from '../core/index.ts'
 import { createModelDownloader } from '../core/download.ts'
-import { loadOrt, type OrtApi } from '../core/ort.ts'
+import { compactModelDevice } from '../core/device.ts'
+import { loadOrtForDevice, type OrtApi } from '../core/ort.ts'
 import { splitUtterances } from './split.ts'
 import { toFloat32 } from './wav.ts'
 import type { SpeakChunk } from './types.ts'
 
-const HF = 'https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8/resolve/main'
+const HF = 'https://huggingface.co/KittenML/kitten-tts-nano-0.8-'
 const SAMPLE_RATE = 24_000
 const AUDIO_TRIM = 5_000
 
@@ -42,22 +43,27 @@ const SYMBOL_TO_ID = new Map(SYMBOLS.map((s, i) => [s, i]))
 type VoiceEntry = { data: Float32Array; shape: number[] }
 
 export type LoadedKitten = {
+  device: ResolvedDevice
   session: import('onnxruntime-web').InferenceSession
   voices: Record<string, VoiceEntry>
   ort: OrtApi
 }
 
-export async function loadKitten(onProgress?: ProgressCallback): Promise<LoadedKitten> {
+export async function loadKitten(requested: Device, onProgress?: ProgressCallback): Promise<LoadedKitten> {
   onProgress?.({ status: 'loading', progress: 0 })
   const download = createModelDownloader(KITTEN_CACHE_NAME, { onProgress })
-  const [model, voices, ort] = await Promise.all([
-    download(`${HF}/kitten_tts_nano_v0_8.onnx`, 'kitten.onnx'),
-    download(`${HF}/voices.npz`, 'voices.npz').then(loadNpz),
-    loadOrt(),
+  const device = compactModelDevice(requested)
+  // The int8 model produces distorted or non-finite audio on WebGPU.
+  const variant = device === 'webgpu' ? 'fp32' : 'int8'
+  const [model, ort, voices] = await Promise.all([
+    download(`${HF}${variant}/resolve/main/kitten_tts_nano_v0_8.onnx`, 'kitten.onnx'),
+    loadOrtForDevice(device),
+    // Reuse the identical voice archive across both exports.
+    download(`${HF}int8/resolve/main/voices.npz`, 'voices.npz').then(loadNpz),
   ])
-  const session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] })
+  const session = await ort.InferenceSession.create(model, { executionProviders: [device] })
   onProgress?.({ status: 'ready', progress: 100 })
-  return { session, voices, ort }
+  return { session, ort, device, voices }
 }
 
 export async function* streamKitten(

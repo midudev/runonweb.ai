@@ -1,15 +1,13 @@
 import type { Device, ProgressCallback, ResolvedDevice } from '../core/index.ts'
-import { SUPERTONIC_CACHE_NAME, resolveDevice, toProgressInfo } from '../core/index.ts'
+import { SUPERTONIC_CACHE_NAME, supportsShaderF16 } from '../core/index.ts'
+import { loadPipeline, type DType } from '../core/pipeline.ts'
 import { splitUtterances } from './split.ts'
 import { toFloat32 } from './wav.ts'
 import { SUPERTONIC_LANGUAGES, type SupertonicLanguage } from './voices.ts'
 import type { SpeakChunk } from './types.ts'
 
-/**
- * Supertonic 2 (Supertone). One 44.1 kHz voice model for English, Korean, Spanish,
- * Portuguese and French; 10 preset voices shared across languages. OpenRAIL-M license.
- */
-const DEFAULT_MODEL = 'onnx-community/Supertonic-TTS-2-ONNX'
+// Supertonic 3 in the three-graph format used by Transformers.js (OpenRAIL-M).
+const DEFAULT_MODEL = 'open-world-group/Supertonic-3-ONNX'
 const SAMPLE_RATE = 44_100
 const VOICE_CACHE = SUPERTONIC_CACHE_NAME
 
@@ -31,30 +29,30 @@ export type LoadedSupertonic = {
   device: ResolvedDevice
 }
 
+async function supertonicDtype(device: ResolvedDevice): Promise<DType> {
+  if (device === 'wasm') {
+    // Quantizing the vocoder distorts speech. Only quantize the denoiser.
+    return { text_encoder: 'fp32', latent_denoiser: 'q8', voice_decoder: 'fp32' }
+  }
+  return (await supportsShaderF16()) ? 'fp16' : 'fp32'
+}
+
 export async function loadSupertonic(options: {
   model?: string
-  device?: Device
+  device: Device
   onProgress?: ProgressCallback
 }): Promise<LoadedSupertonic> {
-  options.onProgress?.({ status: 'loading', progress: 0 })
-
-  const [device, { pipeline, env }] = await Promise.all([
-    resolveDevice(options.device ?? 'auto'),
-    import('@huggingface/transformers'),
-  ])
-  env.allowLocalModels = false
   const modelId = options.model ?? DEFAULT_MODEL
-
-  const pipe = await pipeline('text-to-speech', modelId, {
-    device,
-    dtype: 'fp32',
-    progress_callback: (data: Record<string, unknown>) => {
-      options.onProgress?.(toProgressInfo(data))
-    },
+  const { pipe, device } = await loadPipeline({
+    task: 'text-to-speech',
+    model: modelId,
+    device: options.device,
+    // Older and custom exports are only known to ship fp32 weights.
+    dtype: modelId === DEFAULT_MODEL ? supertonicDtype : 'fp32',
+    retryFp32: modelId === DEFAULT_MODEL,
+    onProgress: options.onProgress,
   })
-
-  options.onProgress?.({ status: 'ready', progress: 100 })
-  return { pipe: pipe as unknown as SupertonicPipe, modelId, device }
+  return { pipe: pipe as SupertonicPipe, modelId, device }
 }
 
 export async function* streamSupertonic(
@@ -67,7 +65,8 @@ export async function* streamSupertonic(
 ): AsyncGenerator<SpeakChunk> {
   const lang = (SUPERTONIC_LANGUAGES as readonly string[]).includes(language) ? language : 'en'
   const style = await loadVoice(st.modelId, voice)
-  for (const piece of splitUtterances(text)) {
+  const limit = lang === 'ja' || lang === 'ko' ? 120 : 240
+  for (const piece of splitUtterances(text, limit)) {
     const raw = await st.pipe(`<${lang}>${piece}</${lang}>`, {
       speaker_embeddings: style,
       num_inference_steps: steps,

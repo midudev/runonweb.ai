@@ -181,10 +181,13 @@ export function createDemoUI(prefix: string): DemoUI {
       }
     },
     initDeviceBadge() {
+      if (!deviceEl) return
+      if (deviceEl.closest('[data-webgpu="none"], [data-webgpu="opt-in"]')) {
+        deviceEl.textContent = 'WASM'
+        return
+      }
       void isWebGPUAvailable().then((ok) => {
-        if (deviceEl && !deviceEl.textContent) {
-          deviceEl.textContent = ok ? 'WebGPU available' : 'WebGPU unavailable. Will use WASM'
-        }
+        if (!deviceEl.textContent) deviceEl.textContent = ok ? 'WebGPU available' : 'WASM fallback'
       })
     },
     async run(action, opts) {

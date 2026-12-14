@@ -1,5 +1,5 @@
-import type { Device, ProgressCallback, ResolvedDevice } from '../core/index.ts'
-import { KOKORO_CACHE_NAME, resolveDevice, toProgressInfo } from '../core/index.ts'
+import type { ProgressCallback, ResolvedDevice } from '../core/index.ts'
+import { KOKORO_CACHE_NAME, toProgressInfo } from '../core/index.ts'
 import { phonemizeLang } from './phonemes.ts'
 import { splitUtterances } from './split.ts'
 import { toFloat32 } from './wav.ts'
@@ -34,16 +34,15 @@ export type LoadedKokoro = {
 
 export async function loadKokoro(options: {
   model?: string
-  device?: Device
+  device: ResolvedDevice
   onProgress?: ProgressCallback
 }): Promise<LoadedKokoro> {
   options.onProgress?.({ status: 'loading', progress: 0 })
 
-  const [device, { StyleTextToSpeech2Model, AutoTokenizer, env }] = await Promise.all([
-    resolveDevice(options.device ?? 'auto'),
-    import('@huggingface/transformers'),
-  ])
+  const { StyleTextToSpeech2Model, AutoTokenizer, env } = await import('@huggingface/transformers')
+  const { device } = options
   env.allowLocalModels = false
+  env.allowRemoteModels = true
   const modelId = options.model ?? DEFAULT_MODEL
   const progress_callback = (data: Record<string, unknown>) => {
     options.onProgress?.(toProgressInfo(data))

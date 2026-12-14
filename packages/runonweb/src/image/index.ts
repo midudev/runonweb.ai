@@ -1,5 +1,6 @@
 import type { ProgressCallback, ProgressInfo } from '../core/index.ts'
 import { isWebGPUAvailable } from '../core/device.ts'
+import { imageResources } from './resources.ts'
 import type { BonsaiImagePipeline } from './engine.js'
 import {
   DEFAULT_IMAGE_SIZE,
@@ -147,13 +148,14 @@ export class ImageGenerator {
         import('./engine.js'),
         isWebGPUAvailable(),
       ])
-      if (!webgpu || !(await BonsaiImagePipeline.isSupported())) {
+      if (!webgpu) {
         throw new Error('ImageGenerator requires WebGPU. This model has no WASM fallback.')
       }
 
       this.#onProgress?.({ status: 'loading', progress: 0 })
 
       const pipeline = await BonsaiImagePipeline.from_pretrained(this.#modelId, {
+        ...imageResources(this.#modelId),
         onProgress: mapLoadProgress(this.#onProgress),
       })
 
@@ -170,10 +172,6 @@ export class ImageGenerator {
   }
 
   async generate(prompt: string, options?: GenerateOptions): Promise<ImageResult> {
-    await this.load()
-    const pipeline = this.#pipeline
-    if (!pipeline) throw new Error('ImageGenerator model failed to load')
-
     const text = prompt.trim()
     if (!text) throw new Error('Prompt is empty')
 
@@ -183,6 +181,12 @@ export class ImageGenerator {
     if (!Number.isInteger(steps) || steps < 1 || steps > 50) {
       throw new Error('steps must be an integer between 1 and 50')
     }
+    options?.signal?.throwIfAborted()
+    await this.load()
+    const pipeline = this.#pipeline
+    if (!pipeline) throw new Error('ImageGenerator model failed to load')
+
+    options?.signal?.throwIfAborted()
     const seed = options?.seed ?? this.#seed ?? randomSeed()
 
     this.#onProgress?.({ status: 'generating', progress: 0 })

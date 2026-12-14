@@ -33,7 +33,7 @@ const PRESET = {
 } as const
 
 export type OCROptions = {
-  /** Model tier. Defaults to `small` (best size/quality). */
+  /** Model tier. Defaults to `tiny`. Use `small` or `medium` for Japanese. */
   size?: OCRSize
   /** Inference device. Defaults to `auto` (WebGPU when available, else WASM). */
   device?: Device
@@ -68,7 +68,7 @@ export type OCRResult = {
  * ```ts
  * import { OCR } from 'runonweb/ocr'
  *
- * const ocr = new OCR() // size: 'small'
+ * const ocr = new OCR() // size: 'tiny'
  * await ocr.load()
  * const { text, lines } = await ocr.read(imageFile)
  * ```
@@ -131,6 +131,12 @@ export class OCR {
         charactersDictionary,
         device: preferred,
       })
+
+      // Paddle keeps its options after session creation. Release the raw weights
+      // now that both sessions own their copies and no retry needs the originals.
+      if (typeof structuredClone === 'function') {
+        structuredClone(null, { transfer: [det, rec].filter((buffer) => buffer.byteLength) })
+      }
 
       if (this.#disposed) {
         await takeOrtTurn(() => service.ocr.destroy())
@@ -244,8 +250,9 @@ async function createService(opts: {
           opts.ort.InferenceSession.create(modelBuffer, { executionProviders: providers }),
       },
     }
-    // Only clone buffers when trying WebGPU first, so fallback to WASM still has intact buffers.
-    const needsFallbackCopy = device === 'webgpu'
+    // Only the ORT proxy transfers ownership to a worker. Direct sessions copy
+    // into the runtime, so the same buffers can also serve a WASM retry.
+    const needsFallbackCopy = device === 'webgpu' && opts.ort.env.wasm.proxy
     return opts.PaddleOcrServiceCtor.createInstance({
       ort: wrapped as never,
       modelPreset: PRESET[opts.size],

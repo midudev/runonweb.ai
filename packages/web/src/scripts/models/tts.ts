@@ -1,5 +1,4 @@
 import {
-  DEFAULT_TTS_SIZE,
   TTS_SIZES,
   defaultVoiceFor,
   getVoice,
@@ -34,7 +33,8 @@ onDemoPage('tts', () => {
       ? createWaveform({ canvas, audio: audioEl, playBtn, timeEl })
       : null
 
-  let size: TTSSize = DEFAULT_TTS_SIZE
+  const selectedSize = sizeButtons.find((btn) => btn.getAttribute('aria-pressed') === 'true')
+  let size = (selectedSize?.dataset.ttsSize ?? 'multi') as TTSSize
   let worker: Worker | null = null
   let loadedSize: TTSSize | null = null
   let pending: { resolve: () => void; reject: (err: Error) => void } | null = null
@@ -76,6 +76,12 @@ onDemoPage('tts', () => {
     const keep = getVoice(current)?.size === next ? current : defaultVoiceFor(next)
     fillVoices(next, keep)
     if (languageWrap) languageWrap.hidden = next !== 'multi'
+    if (next === 'tiny') {
+      ui.setDevice('WASM · Tiny')
+    } else if (loadedSize !== next) {
+      ui.setDevice('')
+      ui.initDeviceBadge()
+    }
   }
 
   function fillVoices(next: TTSSize, selected: string) {

@@ -34,6 +34,10 @@ const second = await remover.remove(secondFile)
 remover.dispose()
 ```
 
+## Backend selection
+
+The SDK prefers WebGPU when the model supports it. RF-DETR Nano and Kitten default to smaller WASM downloads, even on WebGPU devices. For repeated use, opt in with `device: 'webgpu'`. With `device: 'auto'`, WASM can take over if the adapter is missing or GPU initialization fails. Check `instance.device` after loading. The runtime can still require WASM files for a WebGPU session. Image generation requires WebGPU.
+
 ## More examples
 
 ### Speech to text
@@ -73,6 +77,7 @@ const url = URL.createObjectURL(depth) // Grayscale PNG: brighter means closer.
 ```ts
 import { detect } from 'runonweb/detect'
 
+// WASM by default (~29 MB). Add device: 'webgpu' for faster repeated detection (~108 MB).
 const objects = await detect(imageFile, { threshold: 0.5 })
 // [{ label: 'cat', score: 0.98, box: { xmin, ymin, xmax, ymax } }]
 ```
@@ -83,7 +88,7 @@ const objects = await detect(imageFile, { threshold: 0.5 })
 import { read } from 'runonweb/ocr'
 
 const { text, lines } = await read(imageFile, {
-  size: 'small', // 'tiny' | 'small' | 'medium'
+  size: 'tiny', // default · use 'small' or 'medium' for Japanese
 })
 ```
 
@@ -131,6 +136,8 @@ const { text } = await translate('Hello world', {
 })
 ```
 
+The default Firefox Translations pair models use Bergamot and require WASM. For WebGPU translation, pass `model: 'Xenova/m2m100_418M'` (~640 MB) or a pair-specific model such as `model: 'Xenova/opus-mt-en-es'`. Use Firefox Translations when you need HTML preservation.
+
 ### Transcript cleanup
 
 ```ts
@@ -156,14 +163,16 @@ const { text, emojis } = await emojify('I love pizza and my dog')
 ```ts
 import { TextToSpeech } from 'runonweb/tts'
 
-const tts = new TextToSpeech({ voice: 'af_heart' })
+const tts = new TextToSpeech({ size: 'multi', voice: 'st_f1' })
 const wav = await tts.speakToBlob('Hello from the browser')
 const url = URL.createObjectURL(wav)
 
 tts.dispose()
 ```
 
-For English, Korean, Spanish, Portuguese, or French, use `new TextToSpeech({ size: 'multi', voice: 'st_f1', language: 'es' })`.
+Supertonic 3 (`multi`) supports 31 languages at 44.1 kHz. Set `language` on the instance or per call, for example `tts.speakToBlob('Hola mundo', { language: 'es' })` before disposal. The [ONNX export](https://huggingface.co/open-world-group/Supertonic-3-ONNX) uses FP16 on compatible GPUs (~200 MB), FP32 on other GPUs (~398 MB) and a quantized denoiser on WASM (~207 MB).
+
+The SDK still defaults to Kokoro (`small`, voice `af_heart`). Choose `tiny` for KittenTTS in English (~28 MB on WASM by default, ~60 MB with explicit WebGPU).
 
 ### Text to image
 
@@ -193,7 +202,7 @@ The runonweb code is MIT. The MIT license does not cover the models: the package
 | `translate` | Firefox Translations (Mozilla) · M2M100 418M (Meta) | MPL-2.0 · MIT |
 | `clean` | S1-mini (Superwhisper) | [Apache-2.0 + naming term](https://huggingface.co/superwhisper/s1-mini/blob/main/LICENSE): keep calling it "S1-mini" by "Superwhisper" |
 | `emoji` | text2emoji-tiny (runonweb) | MIT |
-| `tts` | Kokoro 82M (hexgrad) · Supertonic 2 (Supertone) · KittenTTS nano | Apache-2.0 · [OpenRAIL-M](https://huggingface.co/Supertone/supertonic-2/blob/main/LICENSE) (`size: 'multi'`, use restrictions) · Apache-2.0 |
+| `tts` | Kokoro 82M (hexgrad) · Supertonic 3 (Supertone) · KittenTTS nano | Apache-2.0 · [OpenRAIL-M](https://huggingface.co/supertone-oss-archive/supertonic-3/blob/main/LICENSE) (`size: 'multi'`, use restrictions) · Apache-2.0 |
 | `image` | Bonsai Image 4B (Prism ML, on FLUX.2 Klein) | Apache-2.0 |
 
 [API documentation and live demos](https://runonweb.ai/docs) · [Model details and licenses](https://runonweb.ai/models)

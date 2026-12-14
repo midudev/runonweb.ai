@@ -28,6 +28,7 @@ export type TranslateOptions = {
   modelPath?: string
   /** Base URL of the Bergamot WASM runtime. Defaults to jsDelivr; self-host next to the models. */
   runtimePath?: string
+  /** Backend for Transformers.js models. Firefox Translations requires the Bergamot WASM runtime. */
   device?: Device
   /** Source language code. Default `en`. */
   from?: string
@@ -100,13 +101,14 @@ export class Translator {
   }
 
   async load(): Promise<void> {
-    if (this.#engine || this.#pipe) {
-      if (this.#engine) await this.#engine.load(this.#from, this.#to)
+    if (!this.#model) {
+      await this.#loadBergamot(this.#from, this.#to)
       return
     }
+    if (this.#pipe) return
     if (this.#loading) return this.#loading
 
-    this.#loading = this.#model ? this.#loadTransformers(this.#model) : this.#loadBergamot()
+    this.#loading = this.#loadTransformers(this.#model)
     try {
       await this.#loading
     } finally {
@@ -114,20 +116,23 @@ export class Translator {
     }
   }
 
-  async #loadBergamot(): Promise<void> {
-    if (!hasPair(this.#from, this.#to)) {
+  async #loadBergamot(from: string, to: string): Promise<Route> {
+    if (!hasPair(from, to)) {
       throw new Error(
-        `No Firefox Translations model for ${this.#from} → ${this.#to}. See PAIRS in 'runonweb/translate', or pass model: '${MULTILINGUAL_MODEL}'.`
+        `No Firefox Translations model for ${from} → ${to}. See PAIRS in 'runonweb/translate', or pass model: '${MULTILINGUAL_MODEL}'.`
       )
     }
-    const engine = new BergamotEngine({
+    // Share the worker immediately. The engine coalesces in-flight downloads per pair.
+    this.#engine ??= new BergamotEngine({
       modelPath: this.#modelPath,
       runtimePath: this.#runtimePath,
       onProgress: this.#onProgress,
     })
-    await engine.load(this.#from, this.#to)
-    this.#engine = engine
+    const engine = this.#engine
+    const route = await engine.load(from, to)
+    if (this.#engine !== engine) throw new Error('Translator disposed')
     this.#resolvedDevice = 'wasm'
+    return route
   }
 
   async #loadTransformers(model: string): Promise<void> {
@@ -136,9 +141,7 @@ export class Translator {
       task: 'translation',
       model,
       device: this.#device,
-      // q8 on WASM. Encoder-decoder models fail on WebGPU in ONNX Runtime Web today.
       dtype: 'q8',
-      supportedDevices: ['wasm'],
       onProgress: this.#onProgress,
     })
     this.#pipe = pipe
@@ -152,16 +155,21 @@ export class Translator {
    */
   async translate(text: string, options: TranslateRunOptions = {}): Promise<TranslateResult> {
     if (!text.trim()) throw new Error('Text is empty')
-    await this.load()
-
     const src = options.from ?? this.#from
     const tgt = options.to ?? this.#to
 
+    if (this.#model && !this.multilingual && (src !== this.#from || tgt !== this.#to)) {
+      throw new Error(
+        `${this.#model} only translates ${this.#from} → ${this.#to}. Create a new Translator for ${src} → ${tgt}, or use model '${MULTILINGUAL_MODEL}'.`
+      )
+    }
+    const route = this.#model ? null : await this.#loadBergamot(src, tgt)
+    if (this.#model) await this.load()
     this.#onProgress?.({ status: 'translating' })
 
     let result: string
-    if (this.#engine) {
-      const [out] = await this.#engine.translate(src, tgt, [text], { html: options.html })
+    if (route && this.#engine) {
+      const [out] = await this.#engine.translate(route, [text], { html: options.html })
       result = out ?? ''
     } else {
       result = await this.#translateTransformers(text, src, tgt)
@@ -174,12 +182,6 @@ export class Translator {
   async #translateTransformers(text: string, src: string, tgt: string): Promise<string> {
     const pipe = this.#pipe
     if (!pipe) throw new Error('Translator model failed to load')
-
-    if (!this.multilingual && (src !== this.#from || tgt !== this.#to)) {
-      throw new Error(
-        `${this.#model} only translates ${this.#from} → ${this.#to}. Create a new Translator for ${src} → ${tgt}, or use model '${MULTILINGUAL_MODEL}'.`
-      )
-    }
 
     const raw = (await pipe(text, this.multilingual ? { src_lang: src, tgt_lang: tgt } : {})) as
       | Array<{ translation_text: string }>

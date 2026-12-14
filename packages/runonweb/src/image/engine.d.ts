@@ -26,6 +26,7 @@ export type BonsaiLoadOptions = {
   onProgress?: (status: BonsaiLoadProgress) => void
   cache?: boolean
   cacheName?: string
+  alternateWeightKeys?: Record<string, string>
   force?: boolean
   signal?: AbortSignal
   fetch?: typeof fetch

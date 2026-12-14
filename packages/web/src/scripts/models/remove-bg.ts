@@ -72,6 +72,7 @@ async function runRemove() {
       ui.setStatus('Removing background…')
       const t0 = performance.now()
       const png = await model.remove(file)
+      if (model.device) ui.setDevice(`Using ${model.device}`)
       if (timingEl) timingEl.textContent = formatMs(performance.now() - t0)
       const url = urls.add(png)
       if (afterImg) afterImg.src = url

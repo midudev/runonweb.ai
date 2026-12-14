@@ -1,4 +1,5 @@
 import type { Device, ProgressCallback, ProgressInfo, ResolvedDevice } from '../core/index.ts'
+import { loadWithFallback } from '../core/device.ts'
 import type { LoadedKitten } from './kitten.ts'
 import type { LoadedKokoro } from './kokoro.ts'
 import type { LoadedSupertonic } from './supertonic.ts'
@@ -37,16 +38,17 @@ export { float32ToWavBlob } from './wav.ts'
 export type { SpeakChunk, TTSResult }
 
 export type TTSOptions = {
-  /** `tiny` = KittenTTS (~28 MB). `small` = Kokoro 82M (default). `multi` = Supertonic 2 (5 languages). */
+  /** `tiny` = KittenTTS (~28 MB WASM by default). `small` = Kokoro 82M (default). `multi` = Supertonic 3 (31 languages). */
   size?: TTSSize
   /** Hugging Face model id. Kokoro / Supertonic only; ignored for `tiny`. */
   model?: string
+  /** `auto` uses WASM for Kitten and prefers WebGPU for Kokoro and Supertonic. */
   device?: Device
   /** Voice id. Defaults to `af_heart` (small), `bella` (tiny) or `st_f1` (multi). See `TTS_VOICES`. */
   voice?: string
   /** Speaking speed. `1` is natural. */
   speed?: number
-  /** Language for `multi` (`en`, `ko`, `es`, `pt`, `fr`). Kokoro / Kitten infer it from the voice. */
+  /** Language for `multi` (see `TTS_LANGUAGES`). Kokoro / Kitten infer it from the voice. */
   language?: string
   /** Denoising steps for `multi`. Higher is slower and slightly cleaner. Default 5. */
   steps?: number
@@ -64,8 +66,8 @@ export type SpeakOptions = {
  * Text-to-speech that runs entirely in the browser.
  *
  * `small` (default) is Kokoro 82M: WebGPU, English / Spanish / French.
- * `tiny` is KittenTTS nano: ~28 MB, 8 English voices, WASM.
- * `multi` is Supertonic 2: ~262 MB, 44.1 kHz, English / Korean / Spanish / Portuguese / French.
+ * `tiny` is KittenTTS nano with 8 English voices (~28 MB WASM by default, ~60 MB with explicit WebGPU).
+ * `multi` is Supertonic 3, 44.1 kHz, 31 languages, OpenRAIL-M.
  *
  * @example
  * ```ts
@@ -135,8 +137,8 @@ export class TextToSpeech {
     if (this.#size === 'tiny') {
       const mod = await import('./kitten.ts')
       this.#kittenMod = mod
-      this.#kitten = await mod.loadKitten(this.#onProgress)
-      this.#resolvedDevice = 'wasm'
+      this.#kitten = await mod.loadKitten(this.#device, this.#onProgress)
+      this.#resolvedDevice = this.#kitten.device
       return
     }
     if (this.#size === 'multi') {
@@ -152,18 +154,16 @@ export class TextToSpeech {
     }
     const mod = await import('./kokoro.ts')
     this.#kokoroMod = mod
-    this.#kokoro = await mod.loadKokoro({
-      model: this.#model,
-      device: this.#device,
-      onProgress: this.#onProgress,
-    })
+    this.#kokoro = await loadWithFallback(this.#device, (device) =>
+      mod.loadKokoro({ model: this.#model, device, onProgress: this.#onProgress })
+    )
     this.#resolvedDevice = this.#kokoro.device
   }
 
   /** Yield PCM per sentence so the caller can play audio as it is generated. */
   async *speakStream(text: string, options: SpeakOptions = {}): AsyncGenerator<SpeakChunk> {
-    await this.load()
     if (!text.trim()) throw new Error('Text is empty')
+    await this.load()
 
     this.#onProgress?.({ status: 'synthesizing' })
     const voice = options.voice ?? this.#voice

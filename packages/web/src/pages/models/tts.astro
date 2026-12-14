@@ -7,13 +7,14 @@ import Button from '../../components/ui/Button.astro'
 import WaveformPlayer from '../../components/models/WaveformPlayer.astro'
 import { getModel } from '../../data/models'
 import { modelSeo } from '../../lib/seo'
-import { DEFAULT_VOICE, TTS_LANGUAGES, voiceGroupsFor, voiceLabel } from 'runonweb/tts/voices'
-import { DEFAULT_TTS_SIZE, TTS_SIZES, type TTSSize } from 'runonweb/tts/sizes'
+import { defaultVoiceFor, TTS_LANGUAGES, voiceGroupsFor, voiceLabel } from 'runonweb/tts/voices'
+import { TTS_SIZES, type TTSSize } from 'runonweb/tts/sizes'
 
 const model = getModel('tts')
 if (!model) throw new Error('Model tts not found')
 const seo = modelSeo(model)
 
+const initialSize = 'multi'
 const sizes = (['tiny', 'small', 'multi'] as TTSSize[]).map((id) => ({
   id,
   ...TTS_SIZES[id],
@@ -32,7 +33,7 @@ const sizes = (['tiny', 'small', 'multi'] as TTSSize[]).map((id) => ({
               <button
                 type="button"
                 data-tts-size={s.id}
-                aria-pressed={s.id === DEFAULT_TTS_SIZE ? 'true' : 'false'}
+                aria-pressed={s.id === initialSize ? 'true' : 'false'}
                 class="btn btn-soft h-auto flex-col items-start gap-1 px-3 py-2.5 text-left aria-pressed:bg-fg/15 aria-pressed:ring-1 aria-pressed:ring-line-2"
               >
                 <span class="font-sans text-[13px] font-semibold">
@@ -52,10 +53,10 @@ const sizes = (['tiny', 'small', 'multi'] as TTSSize[]).map((id) => ({
         <p class="readout text-fg-3 mb-2">Voice</p>
         <select data-tts-voice class="field">
           {
-            voiceGroupsFor(DEFAULT_TTS_SIZE).map((group) => (
+            voiceGroupsFor(initialSize).map((group) => (
               <optgroup label={group.label}>
                 {group.voices.map((v) => (
-                  <option value={v.id} selected={v.id === DEFAULT_VOICE}>
+                  <option value={v.id} selected={v.id === defaultVoiceFor(initialSize)}>
                     {voiceLabel(v)}
                   </option>
                 ))}
@@ -64,7 +65,7 @@ const sizes = (['tiny', 'small', 'multi'] as TTSSize[]).map((id) => ({
           }
         </select>
       </label>
-      <label class="block" data-tts-language-wrap hidden>
+      <label class="block" data-tts-language-wrap>
         <p class="readout text-fg-3 mb-2">Language</p>
         <select data-tts-language class="field">
           {

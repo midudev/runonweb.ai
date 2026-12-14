@@ -8,7 +8,7 @@ export const TTS_SIZES: Record<
     label: 'Tiny',
     engine: 'KittenTTS',
     params: '15M',
-    downloadMB: '~28 MB',
+    downloadMB: '~28 MB · WASM',
     quality: '8 English voices',
   },
   small: {
@@ -20,10 +20,10 @@ export const TTS_SIZES: Record<
   },
   multi: {
     label: 'Multi',
-    engine: 'Supertonic 2',
-    params: '66M',
-    downloadMB: '~263 MB',
-    quality: 'en · ko · es · pt · fr · 44.1 kHz',
+    engine: 'Supertonic 3',
+    params: '99M',
+    downloadMB: '~200 MB · WASM ~207 MB',
+    quality: '31 languages · 44.1 kHz',
   },
 }
 

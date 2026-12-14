@@ -9,4 +9,4 @@ export const OCR_SIZES: Record<
   medium: { label: 'Medium', params: '34.5M', downloadMB: '~139 MB', detHmean: '86.2%', recAcc: '83.2%' },
 }
 
-export const DEFAULT_OCR_SIZE: OCRSize = 'small'
+export const DEFAULT_OCR_SIZE: OCRSize = 'tiny'

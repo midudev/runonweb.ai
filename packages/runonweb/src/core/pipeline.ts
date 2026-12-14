@@ -1,10 +1,10 @@
 import {
-  resolveDevice,
   toProgressInfo,
   type Device,
   type ProgressCallback,
   type ResolvedDevice,
 } from './index.ts'
+import { isBackendError, loadWithFallback, supportsShaderF16 } from './device.ts'
 
 export type DTypeName = 'auto' | 'fp32' | 'fp16' | 'q8' | 'int8' | 'uint8' | 'q4' | 'bnb4' | 'q4f16'
 export type DType = DTypeName | Record<string, DTypeName>
@@ -15,17 +15,14 @@ export type PipelineLoadOptions = {
   /** Defaults to `auto` (WebGPU when available, else WASM). */
   device?: Device
   /** Quantization. A function receives the resolved device so modules can pick per backend. */
-  dtype?: DType | ((device: ResolvedDevice) => DType)
-  /**
-   * Backends this model is known to work on. If the resolved device is not listed,
-   * the loader falls back to WASM instead of failing at session creation.
-   */
-  supportedDevices?: ResolvedDevice[]
+  dtype?: DType | ((device: ResolvedDevice) => DType | Promise<DType>)
   /**
    * Base URL for self-hosted weights (e.g. `/models/`). When set, `model` is resolved as
    * `<modelPath>/<model>/…` instead of the Hugging Face Hub.
    */
   modelPath?: string
+  /** Try full precision on the GPU before allowing a WASM fallback. */
+  retryFp32?: boolean
   onProgress?: ProgressCallback
   pipelineOptions?: Record<string, unknown>
 }
@@ -41,52 +38,61 @@ export type LoadedPipeline = {
 export async function loadPipeline(options: PipelineLoadOptions): Promise<LoadedPipeline> {
   options.onProgress?.({ status: 'loading', progress: 0 })
 
-  const [resolvedDevice, { pipeline, env }] = await Promise.all([
-    resolveDevice(options.device ?? 'auto'),
-    import('@huggingface/transformers'),
-  ])
+  const transformers = import('@huggingface/transformers')
+  return loadWithFallback(options.device ?? 'auto', async (device) => {
+    const { pipeline, env } = await transformers
 
-  let device = resolvedDevice
-  if (options.supportedDevices && !options.supportedDevices.includes(device)) {
-    device = 'wasm'
-  }
-
-  // The threaded WASM build crashes with "memory access out of bounds" when the
-  // page is not cross-origin isolated (no SharedArrayBuffer). It happens at the
-  // end of the first download and a reload works. One thread avoids the spawn.
-  const wasm = env.backends?.onnx?.wasm
-  if (wasm && !globalThis.crossOriginIsolated) wasm.numThreads = 1
-  if (options.modelPath) {
-    env.allowLocalModels = true
-    env.allowRemoteModels = false
-    env.localModelPath = options.modelPath
-  } else {
-    env.allowLocalModels = false
-    env.allowRemoteModels = true
-  }
-
-  const dtype =
-    typeof options.dtype === 'function'
-      ? options.dtype(device)
+    const dtype = typeof options.dtype === 'function'
+      ? await options.dtype(device)
       : (options.dtype ?? (device === 'webgpu' ? 'fp32' : 'q8'))
 
-  const isNode =
-    typeof process !== 'undefined' &&
-    Boolean((process as { versions?: { node?: string } }).versions?.node) &&
-    typeof window === 'undefined' &&
-    typeof WorkerGlobalScope === 'undefined'
+    // The threaded WASM build crashes with "memory access out of bounds" when the
+    // page is not cross-origin isolated (no SharedArrayBuffer). It happens at the
+    // end of the first download and a reload works. One thread avoids the spawn.
+    const wasm = env.backends?.onnx?.wasm
+    if (wasm && !globalThis.crossOriginIsolated) wasm.numThreads = 1
+    if (options.modelPath) {
+      env.allowLocalModels = true
+      env.allowRemoteModels = false
+      env.localModelPath = options.modelPath
+    } else {
+      env.allowLocalModels = false
+      env.allowRemoteModels = true
+    }
 
-  const pipe = await pipeline(options.task as never, options.model, {
-    device: (isNode && device === 'wasm' ? 'cpu' : device) as never,
-    dtype,
-    progress_callback: (data: Record<string, unknown>) => {
-      options.onProgress?.(toProgressInfo(data))
-    },
-    ...options.pipelineOptions,
+    const isNode =
+      typeof process !== 'undefined' &&
+      Boolean((process as { versions?: { node?: string } }).versions?.node) &&
+      typeof window === 'undefined' &&
+      !('WorkerGlobalScope' in globalThis)
+
+    const create = (precision: DType) => pipeline(options.task as never, options.model, {
+      device: (isNode && device === 'wasm' ? 'cpu' : device) as never,
+      dtype: precision,
+      progress_callback: (data: Record<string, unknown>) => {
+        options.onProgress?.(toProgressInfo(data))
+      },
+      ...options.pipelineOptions,
+    })
+
+    let pipe
+    try {
+      pipe = await create(dtype)
+    } catch (error) {
+      // Only retry models known to have an fp32 export. BEN2 ships fp16 only.
+      if (device !== 'webgpu' || !options.retryFp32 || dtype === 'fp32' || !isBackendError(error)) throw error
+      pipe = await create('fp32')
+    }
+
+    options.onProgress?.({ status: 'ready', progress: 100 })
+    return { pipe: pipe as LoadedPipeline['pipe'], device }
   })
+}
 
-  options.onProgress?.({ status: 'ready', progress: 100 })
-  return { pipe: pipe as LoadedPipeline['pipe'], device }
+/** Models with fp16 and fp32 exports can stay on WebGPU without shader-f16. */
+export async function visionOrEmbeddingDtype(device: ResolvedDevice): Promise<DTypeName> {
+  if (device === 'wasm') return 'q8'
+  return (await supportsShaderF16()) ? 'fp16' : 'fp32'
 }
 
 export async function imageToPipelineInput(

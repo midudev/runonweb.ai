@@ -108,6 +108,7 @@ export class BergamotEngine {
     this.#onProgress?.({ status: 'loading', progress: 0 })
     this.#ready = (async () => {
       const { WORKER_SOURCE } = await import('./worker.ts')
+      if (!this.#ready) throw new Error('Translator disposed')
       this.#workerUrl = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' }))
       const worker = new Worker(this.#workerUrl)
       this.#worker = worker
@@ -138,7 +139,7 @@ export class BergamotEngine {
 
       await this.#call<boolean>('init', { runtimePath: this.#runtimePath })
     })().catch((err) => {
-      this.#ready = null
+      this.dispose()
       throw err
     })
     return this.#ready
@@ -186,9 +187,8 @@ export class BergamotEngine {
     return route
   }
 
-  /** Translate one or more texts. Models are loaded on demand. */
-  async translate(from: string, to: string, texts: string[], options: { html?: boolean } = {}): Promise<string[]> {
-    const route = await this.load(from, to)
+  /** Translate with a route returned by load(). */
+  async translate(route: Route, texts: string[], options: { html?: boolean } = {}): Promise<string[]> {
     return this.#call<string[]>('translate', { route: route.map(keyOf), texts, html: options.html ?? false })
   }
 

@@ -3,7 +3,7 @@
 Free, open-source AI modules that run in the browser. Live demos + the `runonweb` package.
 
 - One import per task: `runonweb/stt`, `runonweb/remove-bg`, `runonweb/embed`…
-- WebGPU when available, WASM fallback. Nothing leaves the device.
+- WebGPU when available, with smaller WASM defaults for RF-DETR Nano and Kitten. Nothing leaves the device.
 - Every module is built on an open model. Each demo page credits the base model, author and license. The code is MIT; the models keep their own licenses (see [License](#license)).
 
 ```bash
@@ -37,30 +37,29 @@ Source and API docs: [`packages/runonweb`](./packages/runonweb).
 
 | Module | Base model | License | Download (WebGPU / WASM) |
 |--------|-----------|---------|--------------------------|
-| `runonweb/stt` | Whisper tiny.en (OpenAI) | Apache-2.0 | ~150 MB / ~40 MB |
-| `runonweb/remove-bg` | BEN2 | MIT | WASM only · ~219 MB |
-| `runonweb/caption` | LFM2.5-VL-450M (Liquid AI) · 9 languages | LFM Open License v1.0 (free < USD 10M revenue) | ~316 MB / ~505 MB |
+| `runonweb/stt` | Whisper tiny.en (OpenAI) | Apache-2.0 | ~154 MB / ~44 MB · multilingual demo ~95 MB / ~44 MB |
+| `runonweb/remove-bg` | BEN2 | MIT | ~219 MB on both |
+| `runonweb/caption` | LFM2.5-VL-450M (Liquid AI) · 9 languages | LFM Open License v1.0 (free < USD 10M revenue) | ~548 MB / ~508 MB |
 | `runonweb/depth` | Depth Anything V2 Small | Apache-2.0 | ~50 MB / ~27 MB |
-| `runonweb/detect` | RF-DETR Nano (Roboflow) | Apache-2.0 | WASM only · ~29 MB |
-| `runonweb/ocr` | PP-OCRv6 tiny / small / medium (PaddlePaddle) | Apache-2.0 | ~6 MB / ~31 MB / ~139 MB (same files on both) |
+| `runonweb/detect` | RF-DETR Nano (Roboflow) | Apache-2.0 | ~108 MB (opt-in) / ~29 MB (default) |
+| `runonweb/ocr` | PP-OCRv6 tiny (default) / small / medium (PaddlePaddle) | Apache-2.0 | ~6 MB / ~31 MB / ~139 MB (same files on both) |
 | `runonweb/embed` | all-MiniLM-L6-v2 (sentence-transformers) | Apache-2.0 | ~45 MB / ~23 MB |
 | `runonweb/classify` | Kev-0.8B (Jared Palmer) on Qwen3.5-0.8B-Base, LoRA merged + ONNX by runonweb (`training/kev-onnx`) | Apache-2.0 | ~750 MB · `large` (Kev-4B) ~2.7 GB (same files on both) |
-| `runonweb/translate` | Firefox Translations (Mozilla, Marian NMT via Bergamot WASM) · optional M2M100 418M (Meta) | MPL-2.0 · MIT (M2M100) | WASM only · ~21–55 MB per pair · M2M100 ~640 MB |
+| `runonweb/translate` | Firefox Translations (Mozilla, Marian NMT via Bergamot WASM) · optional M2M100 418M (Meta) | MPL-2.0 · MIT (M2M100) | Bergamot ~21–55 MB per pair on WASM · M2M100 ~640 MB on both |
 | `runonweb/clean` | S1-mini (Superwhisper) | Apache-2.0 + naming term | ~365 MB / ~413 MB |
-| `runonweb/emoji` | text2emoji-tiny (trained by runonweb, `training/text2emoji`) | MIT | WASM only · ~4 MB |
-| `runonweb/tts` | Kokoro 82M (hexgrad) / Supertonic 2 (Supertone) / KittenTTS nano | Apache-2.0 · OpenRAIL-M (Supertonic) | ~326 MB (WebGPU) or ~92 MB (WASM) / ~262 MB / ~28 MB |
-| `runonweb/image` | Bonsai Image 4B binary / ternary (Prism ML, on FLUX.2 Klein) | Apache-2.0 | WebGPU only · ~3.4 GB / ~3.9 GB |
+| `runonweb/emoji` | text2emoji-tiny (trained by runonweb, `training/text2emoji`) | MIT | ~4 MB on both |
+| `runonweb/tts` | Kokoro 82M (hexgrad) / Supertonic 3 (Supertone) / KittenTTS nano | Apache-2.0 · OpenRAIL-M (Supertonic) | ~326 MB (WebGPU) or ~93 MB (WASM) / ~200 MB (FP16), ~398 MB (FP32) or ~207 MB (WASM) / ~60 MB (opt-in WebGPU) or ~28 MB (default WASM) |
+| `runonweb/image` | Bonsai Image 4B binary / ternary (Prism ML, on FLUX.2 Klein) | Apache-2.0 | WebGPU only · ~2.85 GB / ~3.28 GB |
 
-Sizes are approximate. The catalog (names, colors, base model, license) lives in [`packages/web/src/data/models.ts`](./packages/web/src/data/models.ts).
+See the [model review](./MODEL_REVIEW.md) for measurements and alternatives. Sizes are approximate. The catalog (names, colors, base model, license) lives in [`packages/web/src/data/models.ts`](./packages/web/src/data/models.ts).
 
-### What we learned testing backends (Transformers.js 4.2, ONNX Runtime Web)
+### Choosing a backend
 
-- `q8` on WebGPU silently produces garbage (embeddings had ~0.6 similarity for unrelated text). Use `fp16`/`fp32` on WebGPU, `q8` on WASM.
-- Encoder-decoder models (Whisper aside) fail at session creation on WebGPU: ViT-GPT2, OPUS-MT, M2M100. They are pinned to WASM via `supportedDevices: ['wasm']`. Kokoro TTS runs on WebGPU.
-- Translation left Transformers.js: Mozilla's Firefox Translations models (Bergamot WASM, int8) are 3–5× smaller than OPUS-MT q8 at equal or better COMET, and cover 106 pairs. Weights are fetched with `pnpm models:translate` into `weights/firefox-translations/` (gitignored).
-- ORMBG and BiRefNet fail in ONNX Runtime Web (`ceil()` MaxPool unsupported / abort). MODNet works but is portrait-oriented.
-- BEN2 (the remove-bg model) loads on WebGPU, then `OrtRun` fails: its fused LayerNorm is fp16 in / fp32 scale+bias+out, and the shader does not compile (`Invalid ShaderModule "LayerNorm"`). Pinned to WASM until `onnxruntime-web` includes [onnxruntime#32629](https://github.com/microsoft/onnxruntime/pull/32629).
-- On a laptop GPU, WebGPU fp16 is 5–7× faster than WASM q8 for vision models.
+- Prefer WebGPU except for RF-DETR Nano and Kitten, which default to the smaller WASM downloads. Pass `device: 'webgpu'` to opt in to their fast fp32 models. With `device: 'auto'`, use WASM when WebGPU is unavailable, the model needs a WASM runtime, or a GPU session fails. Respect explicit WASM requests. Check the resolved `device` after loading.
+- Validate the outputs on real inputs as well as startup. RF-DETR and Kitten work in fp32 on WebGPU. RF-DETR fp16 returned identical scores across different photos. Kitten int8 on GPU generated distorted or invalid audio.
+- On compatible GPUs, multilingual Whisper Tiny uses an fp32 encoder and fp16 decoder. Keep both graphs in fp32 for Tiny.en. MiniLM and Depth Anything use fp32 on adapters without shader-f16.
+- Emoji, OPUS-MT and M2M100 work in q8 on WebGPU with Transformers.js 4.3.1. Short inputs may be faster in WASM. The default Firefox Translations models require Bergamot WASM for their 106 language pairs and HTML support.
+- BEN2 works on WebGPU with the workspace pin to ONNX Runtime Web 1.29.0. The SDK falls back to WASM on shader failures. ORMBG also runs with this pin and is faster, with less reliable edges on complex scenes.
 - The default `onnxruntime-web` entry is the JSEP build: its `MatMulNBits` only runs 2/4-bit weights, so 8-bit layers fail at session creation (`nbits_ == 4 || nbits_ == 2 was false`). `onnxruntime-web/webgpu` (the native WebGPU EP, also what Transformers.js uses) runs them, but its CPU side has no `GatherBlockQuantized` (int4 embeddings), so the WASM fallback must load `onnxruntime-web/wasm`. `runonweb/classify` picks the entry per backend.
 
 ## Adding a module

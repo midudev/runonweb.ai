@@ -12,6 +12,8 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { IMAGE_MODELS } from '../packages/runonweb/src/image/sizes.ts'
+import { IMAGE_REVISIONS, SHARED_IMAGE_WEIGHTS } from '../packages/runonweb/src/image/resources.ts'
 import { PAIRS } from '../packages/runonweb/src/translate/registry.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -40,6 +42,8 @@ const CONFIG_FILES = [
  */
 const MODELS = [
   { module: 'stt', repo: 'onnx-community/whisper-tiny.en', sessions: ['encoder_model', 'decoder_model_merged'], webgpu: 'fp32', wasm: 'q8' },
+  { module: 'stt', variant: 'multilingual demo', repo: 'onnx-community/whisper-tiny', sessions: ['encoder_model', 'decoder_model_merged'], webgpu: { encoder_model: 'fp32', decoder_model_merged: 'fp16' }, wasm: 'q8' },
+  { module: 'stt', variant: 'multilingual, no shader-f16', repo: 'onnx-community/whisper-tiny', sessions: ['encoder_model', 'decoder_model_merged'], webgpu: 'fp32', wasm: null },
   { module: 'remove-bg', repo: 'onnx-community/BEN2-ONNX', sessions: ['model'], webgpu: 'fp16', wasm: 'fp16' },
   {
     module: 'caption',
@@ -57,8 +61,8 @@ const MODELS = [
     wasm: null,
   },
   { module: 'depth', repo: 'onnx-community/depth-anything-v2-small', sessions: ['model'], webgpu: 'fp16', wasm: 'q8' },
-  // RF-DETR collapses logits on WebGPU, so detect always runs it on WASM.
-  { module: 'detect', repo: 'onnx-community/rfdetr_nano-ONNX', sessions: ['model'], webgpu: null, wasm: 'q8' },
+  { module: 'depth', variant: 'no shader-f16', repo: 'onnx-community/depth-anything-v2-small', sessions: ['model'], webgpu: 'fp32', wasm: null },
+  { module: 'detect', repo: 'onnx-community/rfdetr_nano-ONNX', sessions: ['model'], webgpu: 'fp32', wasm: 'q8' },
   {
     module: 'ocr',
     variant: 'tiny',
@@ -96,12 +100,13 @@ const MODELS = [
     files: ['kev.json', 'head.bin', 'tokenizer.json', 'tokenizer_config.json', /^onnx\/model\.onnx/],
   },
   { module: 'embed', repo: 'Xenova/all-MiniLM-L6-v2', sessions: ['model'], webgpu: 'fp16', wasm: 'q8' },
+  { module: 'embed', variant: 'no shader-f16', repo: 'Xenova/all-MiniLM-L6-v2', sessions: ['model'], webgpu: 'fp32', wasm: null },
   // Bergamot runs on WASM only. Every pair is listed under "Translation pairs".
   { module: 'translate', variant: 'per pair', repo: TRANSLATE_MIRROR, pairs: true },
-  { module: 'translate', variant: 'model: m2m100', repo: 'Xenova/m2m100_418M', sessions: ['encoder_model', 'decoder_model_merged'], webgpu: null, wasm: 'q8' },
+  { module: 'translate', variant: 'model: m2m100', repo: 'Xenova/m2m100_418M', sessions: ['encoder_model', 'decoder_model_merged'], webgpu: 'q8', wasm: 'q8' },
   { module: 'clean', repo: 'onnx-community/s1-mini-ONNX', sessions: ['model'], webgpu: 'q4f16', wasm: 'q4' },
   { module: 'clean', variant: 'WebGPU fallback', repo: 'onnx-community/s1-mini-ONNX', sessions: ['model'], webgpu: 'q4', wasm: null },
-  { module: 'emoji', repo: 'midudev/text2emoji-tiny', sessions: ['encoder_model', 'decoder_model_merged'], webgpu: null, wasm: 'q8' },
+  { module: 'emoji', repo: 'midudev/text2emoji-tiny', sessions: ['encoder_model', 'decoder_model_merged'], webgpu: 'q8', wasm: 'q8' },
   {
     module: 'tts',
     variant: 'small',
@@ -114,15 +119,33 @@ const MODELS = [
   {
     module: 'tts',
     variant: 'multi',
-    repo: 'onnx-community/Supertonic-TTS-2-ONNX',
+    repo: 'open-world-group/Supertonic-3-ONNX',
     sessions: ['text_encoder', 'latent_denoiser', 'voice_decoder'],
-    webgpu: 'fp32',
-    wasm: 'fp32',
+    webgpu: 'fp16',
+    wasm: { text_encoder: 'fp32', latent_denoiser: 'q8', voice_decoder: 'fp32' },
     extraFiles: ['voices/F1.bin'],
   },
   {
     module: 'tts',
-    variant: 'tiny',
+    variant: 'multi, no shader-f16',
+    repo: 'open-world-group/Supertonic-3-ONNX',
+    sessions: ['text_encoder', 'latent_denoiser', 'voice_decoder'],
+    webgpu: 'fp32',
+    wasm: null,
+    extraFiles: ['voices/F1.bin'],
+  },
+  {
+    module: 'tts',
+    variant: 'tiny, opt-in GPU',
+    repo: 'KittenML/kitten-tts-nano-0.8-fp32',
+    files: ['kitten_tts_nano_v0_8.onnx'],
+    extraRepo: 'KittenML/kitten-tts-nano-0.8-int8',
+    extraFiles: ['voices.npz'],
+    wasm: null,
+  },
+  {
+    module: 'tts',
+    variant: 'tiny, default CPU',
     repo: 'KittenML/kitten-tts-nano-0.8-int8',
     files: ['kitten_tts_nano_v0_8.onnx', 'voices.npz'],
     webgpu: null,
@@ -130,7 +153,7 @@ const MODELS = [
   ...['binary', 'ternary'].map((variant) => ({
     module: 'image',
     variant,
-    repo: variant === 'binary' ? 'prism-ml/bonsai-image-binary-4B-mlx-1bit' : 'prism-ml/bonsai-image-ternary-4B-mlx-2bit',
+    repo: IMAGE_MODELS[variant],
     files: [
       /^text_encoder-mlx-4bit\/(config\.json|model\.safetensors)$/,
       /^(transformer-packed-mflux|vae|scheduler)\//,
@@ -142,6 +165,7 @@ const MODELS = [
 
 /** License of the weights in each repo, as Markdown. The ones with extra terms link to their text. */
 const LICENSES = {
+  'onnx-community/whisper-tiny': 'Apache-2.0',
   'onnx-community/whisper-tiny.en': 'Apache-2.0',
   'onnx-community/BEN2-ONNX': 'MIT',
   'onnx-community/LFM2.5-VL-450M-ONNX': '[LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM2.5-VL-450M/blob/main/LICENSE)',
@@ -158,27 +182,39 @@ const LICENSES = {
   'onnx-community/s1-mini-ONNX': '[Apache-2.0 + naming term](https://huggingface.co/superwhisper/s1-mini/blob/main/LICENSE)',
   'midudev/text2emoji-tiny': 'MIT',
   'onnx-community/Kokoro-82M-v1.0-ONNX': 'Apache-2.0',
-  'onnx-community/Supertonic-TTS-2-ONNX': '[OpenRAIL-M](https://huggingface.co/Supertone/supertonic-2/blob/main/LICENSE)',
+  'open-world-group/Supertonic-3-ONNX': '[OpenRAIL-M](https://huggingface.co/supertone-oss-archive/supertonic-3/blob/main/LICENSE)',
+  'KittenML/kitten-tts-nano-0.8-fp32': 'Apache-2.0',
   'KittenML/kitten-tts-nano-0.8-int8': 'Apache-2.0',
   'prism-ml/bonsai-image-binary-4B-mlx-1bit': 'Apache-2.0',
   'prism-ml/bonsai-image-ternary-4B-mlx-2bit': 'Apache-2.0',
 }
 
 const NOTES = [
+  "RF-DETR Nano and KittenTTS default to the smaller WASM weights. Pass `device: 'webgpu'` to request their fp32 GPU weights.",
+  '`image` fetches selected tensor ranges. The [browser measurements](./MODEL_REVIEW.md) include the initial header probes. Binary and ternary reuse about 1.87 GB in IndexedDB.',
   '`tts` small with Spanish or French also fetches the eSpeak-NG WASM (`espeak-ng@1.0.2` from jsDelivr, ~18 MB) on first use.',
   '`tts` sizes include one voice (`af_heart` for Kokoro, `F1` for Supertonic). Each extra voice is another small download.',
   '`translate` also loads the Bergamot runtime (`@mkljczk/bergamot-translator` from jsDelivr), and pairs without a direct model pivot through English (two pairs).',
   'ONNX Runtime Web and the other JS/WASM runtimes are not counted.',
 ]
 
+const sharedHashes = new Map()
+
 /** Every file in a repo with its size, following the Hub's pagination. */
 async function listRepo(repo) {
   const files = new Map()
-  let url = `${HUB}/api/models/${repo}/tree/main?recursive=true`
+  let url = `${HUB}/api/models/${repo}/tree/${IMAGE_REVISIONS[repo] ?? 'main'}?recursive=true`
   while (url) {
     const res = await fetch(url)
     if (!res.ok) throw new Error(`${repo}: ${res.status} ${res.statusText}`)
     for (const entry of await res.json()) {
+      if (IMAGE_REVISIONS[repo] && SHARED_IMAGE_WEIGHTS.includes(entry.path)) {
+        const hash = entry.lfs?.oid
+        if (!hash || (sharedHashes.has(entry.path) && sharedHashes.get(entry.path) !== hash)) {
+          throw new Error(`Bonsai variants cannot share ${entry.path}. Check the pinned revisions.`)
+        }
+        sharedHashes.set(entry.path, hash)
+      }
       if (entry.type === 'file') files.set(entry.path, entry.lfs?.size ?? entry.size)
     }
     url = /<([^>]+)>;\s*rel="next"/.exec(res.headers.get('link') ?? '')?.[1]
@@ -224,6 +260,18 @@ async function measure(model) {
 
   const backend = (dtype) => {
     if (dtype === null) return null
+    if (model.module === 'image') {
+      // The WebGPU loader requests only selected tensors. Content-Length sums
+      // for GET ranges (including 256 KiB probes), measured with these snapshots.
+      const ranges = {
+        'text_encoder-mlx-4bit/model.safetensors': 1775012864,
+        'vae/diffusion_pytorch_model.safetensors': 99503174,
+        'transformer-packed-mflux/diffusion_pytorch_model.safetensors': model.variant === 'binary' ? 965426176 : 1398946816,
+      }
+      const paths = pick(files, [...Object.keys(ranges), ...model.files], model.repo)
+      const bytes = [...new Set(paths)].reduce((total, path) => total + (ranges[path] ?? files.get(path)), 0)
+      return { bytes }
+    }
     if (model.files) return { bytes: sum(files, pick(files, model.files, model.repo)) + extraBytes }
     const configs = CONFIG_FILES.filter((p) => files.has(p))
     return { bytes: sum(files, [...onnxFiles(files, model.sessions, dtype, model.repo), ...configs]) + extraBytes, dtype: dtypeLabel(dtype) }
@@ -277,7 +325,7 @@ function render(rows, pairs) {
   const lines = [
     '# Models',
     '',
-    'Every model runonweb downloads, with the bytes the browser fetches on first use (weights, configs and tokenizers). Everything is cached after that.',
+    'Estimated first-use downloads including weights, configs and tokenizers. The browser can reuse cached files across sessions.',
     '',
     `Generated by \`pnpm models:sizes\` (\`scripts/model-sizes.mjs\`) from the Hugging Face Hub on ${new Date().toISOString().slice(0, 10)}. Do not edit by hand. MB and GB are decimal, as on the Hub.`,
     '',
@@ -288,7 +336,7 @@ function render(rows, pairs) {
       return `| \`${model.module}\` | ${model.variant ?? 'default'} | ${repos.join('<br>')} | ${LICENSES[model.repo]} | ${cell(size.webgpu)} | ${cell(size.wasm)} |`
     }),
     '',
-    'A dash means the model never runs on that backend: the module uses the other one instead, except `image`, which needs WebGPU.',
+    'A dash means this variant is not used on that backend. `image` requires WebGPU. The default Firefox Translations runtime requires WASM.',
     '',
     ...NOTES.map((note) => `- ${note}`),
     '',

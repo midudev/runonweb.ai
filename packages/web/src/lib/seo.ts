@@ -11,7 +11,7 @@ const MODEL_SEO: Record<string, { title: string; description: string }> = {
   ocr: {
     title: 'Free OCR in the browser: image to text with PP-OCRv6',
     description:
-      'Extract text from photos, receipts and documents in your browser with PP-OCRv6. 50 languages, three sizes, free, and no image is ever uploaded.',
+      'Extract text from photos, receipts and documents in your browser with PP-OCRv6. Up to 50 languages, three sizes, free, and no image is ever uploaded.',
   },
   'remove-bg': {
     title: 'Remove image background in the browser, free',
@@ -36,7 +36,7 @@ const MODEL_SEO: Record<string, { title: string; description: string }> = {
   detect: {
     title: 'Object detection in the browser with RF-DETR',
     description:
-      'Detect and label 80 kinds of objects with bounding boxes in your browser. RF-DETR Nano, ~29 MB, free and fully on-device.',
+      'Detect and label 80 kinds of objects with bounding boxes in your browser. RF-DETR Nano with a 29 MB WASM download and optional WebGPU acceleration.',
   },
   embed: {
     title: 'Text embeddings in the browser: MiniLM on WebGPU',
@@ -69,9 +69,9 @@ const MODEL_SEO: Record<string, { title: string; description: string }> = {
       'Generate images from text prompts in your browser with Bonsai Image 4B (FLUX.2 Klein) on WebGPU. No API key, no upload, free.',
   },
   tts: {
-    title: 'Text-to-speech in the browser: free Kokoro TTS',
+    title: 'Free text-to-speech in 31 languages with Supertonic 3',
     description:
-      'Turn text into natural speech in your browser with Kokoro, Supertonic 2 or KittenTTS. English, Spanish, French and more. Free, on-device.',
+      'Turn text into natural speech in your browser with Supertonic 3, Kokoro or KittenTTS. English, Spanish, French and more. Free, on-device.',
   },
 }
 
@@ -94,15 +94,14 @@ export function modelFaq(model: Model): Array<{ q: string; a: string }> {
       a: `Nothing. runonweb is free and MIT-licensed, with no device limits, tokens or sign-in. The weights keep their own license: ${model.weights.license}.`,
     },
     {
-      q: `Which browsers support ${model.name}?`,
-      a:
-        model.slug === 'remove-bg'
-          ? 'Any modern browser with WebAssembly. BEN2’s LayerNorm shader fails on the current ONNX Runtime WebGPU build, so runonweb pins this model to WASM.'
+      q: `Does ${model.name} require WebGPU?`,
+      a: model.webgpu === 'required'
+        ? 'Yes. Use a Chromium browser with WebGPU enabled and a recent GPU. This model has no WebAssembly fallback.'
+        : model.webgpu === 'opt-in'
+          ? 'No. The demo uses WebAssembly for a smaller download. You can request WebGPU in the SDK.'
           : model.webgpu === 'none'
-            ? 'Any modern browser with WebAssembly. This model does not use WebGPU yet: it fails at session creation in ONNX Runtime Web, so runonweb pins it to WASM.'
-          : model.webgpu === 'required'
-            ? 'A Chromium browser with WebGPU and a recent GPU. This model has no WebAssembly fallback.'
-            : 'Chromium browsers use WebGPU. Firefox and Safari fall back to WebAssembly automatically, slower but identical output.',
+            ? 'No. You can run this model with WebAssembly in a modern browser.'
+            : 'No. WebGPU can speed up inference on supported devices. WebAssembly provides a CPU fallback. Speed and results can vary with the hardware and precision.',
     },
     {
       q: `Can I use a different model with ${model.packagePath}?`,
@@ -117,6 +116,7 @@ const BACKEND_REQUIREMENT: Record<Model['webgpu'], string> = {
   required: 'A Chromium browser with WebGPU',
   recommended: 'WebGPU for speed; any modern browser with WebAssembly works',
   optional: 'Any modern browser with WebAssembly; WebGPU when available',
+  'opt-in': 'A modern browser with WebAssembly. WebGPU is optional in the SDK.',
   none: 'Any modern browser with WebAssembly',
 }
 
@@ -135,7 +135,7 @@ export function modelDescription(model: Model): string {
   const seo = MODEL_SEO[model.slug]
   if (seo) return seo.description
   const backend =
-    model.webgpu === 'none' ? 'WebAssembly' : model.webgpu === 'required' ? 'WebGPU' : 'WebGPU with WASM fallback'
+    model.webgpu === 'none' || model.webgpu === 'opt-in' ? 'WebAssembly' : model.webgpu === 'required' ? 'WebGPU' : 'WebGPU with WASM fallback'
   const d = `${model.description} Free, ${model.weights.license}, ${shortSize(model).replace('~', '')} download, ${backend}.`
   return d.length <= 160 ? d : model.description
 }

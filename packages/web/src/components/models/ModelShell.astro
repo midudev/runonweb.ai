@@ -13,8 +13,10 @@ interface Props {
 const { model } = Astro.props
 const idx = models.findIndex((m) => m.slug === model.slug)
 const num = String(idx + 1).padStart(2, '0')
-const backend =
-  model.webgpu === 'none' ? 'WASM only' : model.webgpu === 'required' ? 'WebGPU only' : 'WebGPU · WASM fallback'
+const wasmDefault = model.webgpu === 'none' || model.webgpu === 'opt-in'
+const backend = wasmDefault
+  ? model.webgpu === 'none' ? 'WASM only' : 'WASM · WebGPU opt-in'
+  : model.webgpu === 'required' ? 'WebGPU only' : 'WebGPU · WASM fallback'
 const faq = modelFaq(model)
 type Spec = { k: string; v: string; href?: string; chips?: boolean }
 const specs: Spec[] = [
@@ -29,7 +31,7 @@ const specs: Spec[] = [
 ]
 ---
 
-<article style={`--hue:${model.hue}`}>
+<article data-webgpu={model.webgpu} style={`--hue:${model.hue}`}>
   <!-- Hero: spec-sheet header -->
   <section class="container-x pt-8 sm:pt-12">
     <nav aria-label="Breadcrumb">
@@ -72,7 +74,7 @@ const specs: Spec[] = [
           {
             [
               ['Download', model.weights.size],
-              ['Backend', model.webgpu === 'none' ? 'WASM' : 'WebGPU'],
+              ['Backend', wasmDefault ? 'WASM' : 'WebGPU'],
               ['WebGPU', model.bench.webgpu ?? '-'],
               ['WASM', model.bench.wasm ?? '-'],
             ].map(([k, v]) => (

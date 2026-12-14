@@ -12,14 +12,14 @@ export const IMAGE_SIZES: Record<
   binary: {
     label: 'Fast',
     model: IMAGE_MODELS.binary,
-    download: '~3.4 GB',
+    download: '~2.85 GB',
     quality: '1-bit transformer, quicker download',
     bits: '1-bit',
   },
   ternary: {
     label: 'Quality',
     model: IMAGE_MODELS.ternary,
-    download: '~3.9 GB',
+    download: '~3.28 GB',
     quality: '1.58-bit transformer, closer to FLUX.2 Klein',
     bits: '1.58-bit',
   },
