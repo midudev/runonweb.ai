@@ -22,6 +22,9 @@ pnpm-debug.log*
 # wrangler
 .wrangler/
 
+# cf (Cloudflare CLI) build output and local state
+.cloudflare/
+
 # macOS-specific files
 .DS_Store
 

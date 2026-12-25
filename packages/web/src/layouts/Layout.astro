@@ -82,7 +82,7 @@ const graph = { '@context': 'https://schema.org', '@graph': [...siteGraph, ...ex
     <title>{fullTitle}</title>
     {/* Fonts first: preload links + @font-face with metric-matched fallbacks, before any CSS. */}
     <Font cssVariable="--font-geist" preload />
-    <Font cssVariable="--font-geist-mono" preload />
+    <Font cssVariable="--font-geist-mono" preload={canonical.pathname === '/' || canonical.pathname === '/docs'} />
     <Font cssVariable="--font-geist-pixel" preload />
     <meta name="description" content={description} />
     {
@@ -126,12 +126,7 @@ const graph = { '@context': 'https://schema.org', '@graph': [...siteGraph, ...ex
     <meta name="twitter:image" content={ogImageUrl} />
     <meta name="twitter:image:alt" content={ogImageAlt} />
 
-    <link rel="preconnect" href="https://huggingface.co" crossorigin />
-    <link rel="dns-prefetch" href="https://huggingface.co" />
-    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-    <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
-
-    <script type="application/ld+json" set:html={JSON.stringify(graph)} />
+    {!noindex && <script type="application/ld+json" set:html={JSON.stringify(graph).replace(/</g, '\\u003c')} />}
     <ClientRouter />
   </head>
   <body class="min-h-dvh bg-bg text-fg" transition:animate="none">

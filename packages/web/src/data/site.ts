@@ -4,10 +4,10 @@ import pkg from '../../../runonweb/package.json' with { type: 'json' }
 export const SITE = {
   name: 'runonweb',
   url: 'https://runonweb.ai',
-  title: 'runonweb: Free AI models that run in the browser',
+  title: 'Free AI models for your browser · runonweb',
   /** ≤155 chars so search results show it whole. */
   description:
-    'Free, open-source AI models that run in your browser: speech-to-text, OCR, background removal, translation, TTS and more. WebGPU or WASM, fully private.',
+    'Try free AI tools for speech, OCR, translation and images in your browser. Add them to your app with open-source JavaScript modules for WebGPU and WASM.',
   locale: 'en_US',
   license: 'MIT',
   /** Published version of the `runonweb` package. */

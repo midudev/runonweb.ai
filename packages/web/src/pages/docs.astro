@@ -7,42 +7,42 @@ import { PATTERN_SNIPPET, CORE_SNIPPET } from '../data/docs'
 ---
 
 <Layout
-  title="Docs: install and run AI models in the browser"
+  title="JavaScript API docs for browser AI models"
   description={DOCS_DESCRIPTION}
   ogImage="/og/docs.png"
   ogImageAlt="runonweb docs: install and use browser AI modules"
   ogType="article"
   jsonLd={docsJsonLd()}
 >
-  <div class="container-x grid gap-12 pt-10 sm:pt-16 lg:grid-cols-[13rem_1fr]">
-    <nav class="lg:sticky lg:top-8 lg:self-start" aria-label="On this page">
+  <div class="container-x grid grid-cols-1 gap-12 pt-10 sm:pt-16 lg:grid-cols-[13rem_minmax(0,1fr)]">
+    <header class="max-w-3xl lg:col-start-2">
+      <h1 class="text-[clamp(3rem,8vw,5.5rem)] leading-[0.95]">JavaScript API docs</h1>
+      <p class="prose mt-6">
+        runonweb is a set of ES modules. Each one picks WebGPU or WASM, downloads the right weights,
+        and decodes inputs for you.
+      </p>
+    </header>
+    <nav class="lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-8 lg:self-start" aria-label="On this page">
       <p class="readout mb-4 text-fg-3" aria-hidden="true">On this page</p>
-      <ul class="space-y-2 font-sans text-[15px]">
+      <ul class="grid grid-cols-2 gap-3 font-sans text-[15px] sm:grid-cols-3 lg:grid-cols-1 lg:gap-2">
         <li><a href="#install" class="hover:underline underline-offset-4">Install</a></li>
         <li><a href="#pattern" class="hover:underline underline-offset-4">The pattern</a></li>
         <li><a href="#core" class="hover:underline underline-offset-4">Core</a></li>
         {models.map((m) => (
           <li>
             <a href={`#${m.slug}`} class="hover:underline underline-offset-4">{m.name}</a>
-            <span class="ml-1.5 font-mono text-[11px] text-fg-3">{m.packagePath}</span>
+            <span class="block break-all font-mono text-[11px] text-fg-3 lg:ml-1.5 lg:inline">{m.packagePath}</span>
           </li>
         ))}
       </ul>
     </nav>
 
-    <article class="min-w-0 max-w-3xl">
-      <h1 class="text-[clamp(3rem,8vw,5.5rem)] leading-[0.95]">Docs<span class="sr-only">: run AI models in the browser with runonweb</span></h1>
-      <p class="prose mt-6">
-        runonweb is a set of ES modules. Each one picks WebGPU or WASM, downloads the right weights,
-        and decodes inputs for you.
-      </p>
-
-      <section id="install" class="mt-16 scroll-mt-8" aria-labelledby="install-title">
+    <article class="min-w-0 max-w-3xl wrap-anywhere">
+      <section id="install" class="scroll-mt-8 lg:mt-4" aria-labelledby="install-title">
         <h2 id="install-title" class="text-[30px] leading-none">Install runonweb</h2>
         <div class="mt-5"><CodeBlock code={INSTALL_SNIPPET} title="Install" language="bash" /></div>
         <p class="prose mt-4">
-          Requires a bundler that understands package <code>exports</code> (Vite, Next, Astro, Bun…). Weights are
-          fetched from Hugging Face at runtime and cached by the browser.
+          Requires a bundler that understands package <code>exports</code> (Vite, Next, Astro, Bun…). Most modules download weights from Hugging Face on first use. Your browser can cache them for later runs.
         </p>
       </section>
 
@@ -70,7 +70,7 @@ import { PATTERN_SNIPPET, CORE_SNIPPET } from '../data/docs'
               <h2 id={`${m.slug}-title`} class="text-[30px] leading-none">{m.name} <span class="sr-only">: {m.task}</span></h2>
               <span class="tag" aria-hidden="true">{m.task}</span>
               <a href={`/models/${m.slug}`} class="ml-auto font-mono text-[12px] text-fg-2 underline underline-offset-4">
-                Live demo →
+                {m.task} demo →
               </a>
             </div>
             <p class="prose mt-4">{m.description}</p>

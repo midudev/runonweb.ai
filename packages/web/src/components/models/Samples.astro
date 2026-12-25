@@ -1,4 +1,5 @@
 ---
+import { Image } from 'astro:assets'
 import type { Sample } from '../../data/models'
 import Button from '../ui/Button.astro'
 
@@ -6,6 +7,8 @@ interface Props {
   prefix: string
   samples: Sample[]
 }
+// Only the preview is resized. bindSamples fetches the original from data-specs on selection.
+const images = import.meta.glob<{ default: ImageMetadata }>('../../../public/samples/*.{jpg,png}')
 const { prefix, samples } = Astro.props
 const attr: Record<string, string> = { ['data-' + prefix + '-samples']: '', 'data-specs': JSON.stringify(samples) }
 ---
@@ -21,7 +24,18 @@ const attr: Record<string, string> = { ['data-' + prefix + '-samples']: '', 'dat
           class="group/s relative size-14 overflow-hidden border border-line bg-bg-3 transition hover:border-fg-2 focus-visible:border-fg focus-visible:outline-none"
           title={s.label}
         >
-          <img src={s.src} alt={s.label} width="56" height="56" loading="lazy" decoding="async" class="size-full object-cover transition group-hover/s:scale-105" />
+          <Image
+            src={images[`../../../public${s.src}`]!()}
+            alt={s.label}
+            width={56}
+            height={56}
+            densities={[1, 2]}
+            fit="cover"
+            format="webp"
+            loading="lazy"
+            decoding="async"
+            class="size-full object-cover transition group-hover/s:scale-105"
+          />
         </button>
       ) : (
         <Button variant="soft" size="sm" data-sample={i} aria-pressed="false">

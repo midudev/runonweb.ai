@@ -1,9 +1,12 @@
-/** Run on first load and after every client-side navigation. */
+/** Run once per page body, including after Astro client-side navigation. */
 export function onPage(init: () => void | (() => void)) {
   let dispose: (() => void) | void
-  let started = false
+  let activeBody: HTMLElement | undefined
   const run = () => {
-    started = true
+    // A module loaded during a navigation can see readyState "complete"
+    // before astro:page-load. Binding twice would also run inference twice.
+    if (activeBody === document.body) return
+    activeBody = document.body
     try {
       dispose?.()
     } catch {
@@ -12,11 +15,5 @@ export function onPage(init: () => void | (() => void)) {
     dispose = init()
   }
   document.addEventListener('astro:page-load', run)
-  // Late-evaluated modules miss the first `astro:page-load`. Only catch up if
-  // that event already happened. Otherwise page-load will start us.
-  if (document.readyState === 'complete') {
-    queueMicrotask(() => {
-      if (!started) run()
-    })
-  }
+  if (document.readyState === 'complete') queueMicrotask(run)
 }

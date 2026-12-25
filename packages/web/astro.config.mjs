@@ -5,7 +5,7 @@ import sitemap from '@astrojs/sitemap';
 
 import tailwindcss from '@tailwindcss/vite';
 
-const sharedPageFiles = ['src/data/models.ts', 'src/lib/seo.ts'];
+const sharedPageFiles = ['src/data/models.ts', 'src/data/site.ts', 'src/lib/seo.ts', 'src/layouts/Layout.astro'];
 
 /**
  * Files whose content ends up on a page, so <lastmod> only moves when the page does.
@@ -20,7 +20,12 @@ function pageSources(pathname) {
 
   const page = pageMap[pathname] ?? `src/pages${pathname}.astro`;
 
-  return [page, ...sharedPageFiles];
+  const files = [page, ...sharedPageFiles];
+  if (pathname === '/') files.push('src/data/hero-snippets.ts', 'src/components/HowFlow.astro');
+  if (pathname === '/docs') files.push('src/data/docs.ts');
+  if (pathname.startsWith('/models/')) files.push('src/components/models/ModelShell.astro');
+  if (['/docs', '/models/translate'].includes(pathname)) files.push('../runonweb/src/translate/registry.ts');
+  return files;
 }
 
 /**
@@ -29,11 +34,28 @@ function pageSources(pathname) {
  */
 function gitLastmod(files) {
   try {
-    return execFileSync('git', ['log', '-1', '--format=%cI', '--', ...files], { encoding: 'utf8' }).trim() || undefined;
+    const line = execFileSync('git', ['log', '-1', '--format=%cI', '--', ...files], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    return line || undefined;
   } catch {
     return undefined;
   }
 }
+
+// A shallow checkout can attribute every file to the same unrelated commit.
+function hasHistory() {
+  try {
+    return execFileSync('git', ['rev-parse', '--is-shallow-repository'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim() === 'false';
+  } catch {
+    return false;
+  }
+}
+const includeLastmod = hasHistory();
 
 // https://astro.build/config
 export default defineConfig({
@@ -62,7 +84,7 @@ export default defineConfig({
       fallbacks: ['ui-monospace', 'monospace'],
       options: {
         variants: [
-          { src: ['@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2'], weight: '100 900', style: 'normal' },
+          { src: ['@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2'], weight: '400', style: 'normal' },
         ],
       },
     },
@@ -84,15 +106,10 @@ export default defineConfig({
   },
   integrations: [
     sitemap({
-      filter: (page) => !page.includes('/og/') && !page.endsWith('.txt'),
-      changefreq: 'weekly',
-      priority: 0.7,
+      filter: (page) => !page.includes('/og/') && !page.endsWith('.txt') && !/\/404(?:\.html)?$/.test(page),
       serialize(item) {
-        const url = new URL(item.url)
-        item.lastmod = gitLastmod(pageSources(url.pathname))
-        if (url.pathname === '/') item.priority = 1
-        else if (url.pathname === '/models' || url.pathname.startsWith('/models/')) item.priority = 0.9
-        return item
+        if (includeLastmod) item.lastmod = gitLastmod(pageSources(new URL(item.url).pathname));
+        return item;
       },
     }),
   ],

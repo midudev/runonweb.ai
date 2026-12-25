@@ -20,7 +20,9 @@ if (root) {
   let current = slides.findIndex((s) => s.hasAttribute('data-on'))
   if (current < 0) current = 0
   let timer: ReturnType<typeof setTimeout> | undefined
-  let paused = false
+  let visible = false
+  let hovered = false
+  let focused = false
 
   root.style.setProperty('--interval', `${interval}ms`)
 
@@ -29,15 +31,21 @@ if (root) {
     // Already painted (SSR or this exact chip). Re-applying data-on
     // restarts the typewriter and makes the first snippet play twice.
     if (i === current && slides[i]?.hasAttribute('data-on')) return
+    const previous = slides[current]!
+    const slide = slides[i]!
+    const template = slide.querySelector('template')
+    if (template) template.replaceWith(template.content)
+    previous.removeAttribute('data-on')
+    previous.removeAttribute('data-typed')
+    previous.setAttribute('aria-hidden', 'true')
+    previous.inert = true
+    chips[current]?.setAttribute('aria-pressed', 'false')
     current = i
-    slides.forEach((s, j) => {
-      const on = j === current
-      s.toggleAttribute('data-on', on)
-      s.toggleAttribute('data-typed', on)
-      if (on) s.removeAttribute('aria-hidden')
-      else s.setAttribute('aria-hidden', 'true')
-    })
-    chips.forEach((c, j) => c.setAttribute('aria-pressed', j === current ? 'true' : 'false'))
+    slide.setAttribute('data-on', '')
+    slide.setAttribute('data-typed', '')
+    slide.removeAttribute('aria-hidden')
+    slide.inert = false
+    chips[current]?.setAttribute('aria-pressed', 'true')
     const chip = chips[current]
     if (chip) {
       root!.style.setProperty('--hue', chip.dataset.hue ?? '')
@@ -46,18 +54,13 @@ if (root) {
     if (index) index.textContent = `${String(current + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`
   }
 
-  function restartProgress() {
-    if (!progress) return
-    root!.removeAttribute('data-running')
-    // Force a reflow so the animation restarts from zero.
-    void progress.offsetWidth
-    root!.setAttribute('data-running', '')
-  }
-
   function schedule() {
     clearTimeout(timer)
-    if (reduce || document.hidden) return
-    restartProgress()
+    const paused = reduce || !visible || document.hidden || hovered || focused
+    root!.toggleAttribute('data-paused', paused)
+    if (paused) return
+    root!.setAttribute('data-running', '')
+    for (const animation of progress?.getAnimations() ?? []) animation.currentTime = 0
     timer = setTimeout(() => {
       show(current + 1)
       schedule()
@@ -71,33 +74,20 @@ if (root) {
     }),
   )
 
-  const pause = () => {
-    if (paused) return
-    paused = true
-    clearTimeout(timer)
-    root!.setAttribute('data-paused', '')
-  }
-  const resume = () => {
-    if (!paused) return
-    paused = false
-    root!.removeAttribute('data-paused')
+  root.addEventListener('pointerenter', () => { hovered = true; schedule() })
+  root.addEventListener('pointerleave', () => { hovered = false; schedule() })
+  root.addEventListener('focusin', () => { focused = true; schedule() })
+  root.addEventListener('focusout', () => { focused = false; schedule() })
+  const observer = new IntersectionObserver(([entry]) => {
+    visible = Boolean(entry?.isIntersecting)
     schedule()
-  }
-  root.addEventListener('pointerenter', pause)
-  root.addEventListener('pointerleave', resume)
-  root.addEventListener('focusin', pause)
-  root.addEventListener('focusout', resume)
-  const onVisibility = () => {
-    if (document.hidden) clearTimeout(timer)
-    else schedule()
-  }
-  document.addEventListener('visibilitychange', onVisibility)
-
-  show(current)
-  schedule()
+  })
+  observer.observe(root)
+  document.addEventListener('visibilitychange', schedule)
   return () => {
     clearTimeout(timer)
-    document.removeEventListener('visibilitychange', onVisibility)
+    observer.disconnect()
+    document.removeEventListener('visibilitychange', schedule)
   }
 }
 })

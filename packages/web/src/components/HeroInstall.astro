@@ -47,8 +47,8 @@ const tabs = await Promise.all(commands.map(async (c) => ({ ...c, html: await hi
       ))
     }
   </div>
-  <div class:list={['flex min-w-0 items-center justify-between', compact ? 'gap-3 px-3.5 py-2.5' : 'gap-4 px-5 py-4']}>
-    <div class="grid min-w-0 flex-1">
+  <div class:list={['flex min-w-0 items-center justify-between', compact ? 'gap-3 px-3.5 py-2.5' : 'gap-2 px-3 py-4 sm:gap-4 sm:px-5']}>
+    <div class="hero-install-commands grid min-w-0 flex-1">
       {
         tabs.map((t, i) => (
           <div
@@ -72,6 +72,9 @@ const tabs = await Promise.all(commands.map(async (c) => ({ ...c, html: await hi
   .hero-install--sm {
     --cmd-size: 14px;
   }
+  .hero-install-commands {
+    container-type: inline-size;
+  }
   .hero-install-cmd {
     opacity: 0;
     pointer-events: none;
@@ -88,7 +91,8 @@ const tabs = await Promise.all(commands.map(async (c) => ({ ...c, html: await hi
     scrollbar-width: none;
     background: transparent !important;
     font-family: var(--font-mono);
-    font-size: var(--cmd-size);
+    /* Leave room for "npm install runonweb" next to Copy at narrow widths. */
+    font-size: min(var(--cmd-size), 8cqi);
     line-height: 1.35;
     white-space: nowrap;
   }

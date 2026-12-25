@@ -1,9 +1,7 @@
 ---
 import Logo from './Logo.astro'
-import { modelsByInput, INPUT_LABEL, type ModelInput } from '../data/models'
+import { modelsByInput, INPUT_LABEL, modelGroups } from '../data/models'
 import { SITE } from '../data/site'
-
-const groups: ModelInput[] = ['audio', 'image', 'text']
 ---
 
 <footer class="container-x mt-28 mb-10" transition:persist="site-footer">
@@ -16,27 +14,29 @@ const groups: ModelInput[] = ['audio', 'image', 'text']
       </a>
       <p class="prose mt-4 max-w-sm text-[14px]">
         Free AI modules for the browser. The code is MIT; every model is credited to its original authors and keeps
-        their license. Nothing leaves the device.
+        their license.
       </p>
       <nav aria-label="Footer">
         <ul class="mt-6 flex flex-wrap gap-x-5 gap-y-2 font-sans text-[14px]">
           <li><a href="/models" class="hover:underline underline-offset-4">Models</a></li>
           <li><a href="/docs" class="hover:underline underline-offset-4">Docs</a></li>
+          <li><a href={SITE.npm} class="hover:underline underline-offset-4">runonweb on npm ↗</a></li>
           <li><a href="https://huggingface.co/docs/transformers.js" target="_blank" rel="noopener" class="hover:underline underline-offset-4">Transformers.js</a></li>
           <li><a href="https://onnxruntime.ai/docs/tutorials/web/" target="_blank" rel="noopener" class="hover:underline underline-offset-4">ONNX Runtime Web</a></li>
         </ul>
       </nav>
     </div>
     {
-      groups.map((input) => (
+      modelGroups.map((input) => (
         <nav aria-label={`${INPUT_LABEL[input]} models`}>
           <h2 class="readout mb-4 text-fg-3">{INPUT_LABEL[input]} models</h2>
           <ul class="space-y-2.5 font-sans text-[14px]">
             {modelsByInput(input).map((m) => (
               <li class="flex items-center gap-2" style={`--hue:${m.hue}`}>
                 <span class="led" />
-                <a href={`/models/${m.slug}`} class="hover:underline underline-offset-4">{m.name}</a>
-                <span class="readout text-fg-3">{m.task}</span>
+                <a href={`/models/${m.slug}`} class="inline-flex flex-wrap items-center gap-2 hover:underline underline-offset-4">
+                  {m.name} <span class="readout text-fg-3">{m.task}</span>
+                </a>
               </li>
             ))}
           </ul>
@@ -46,6 +46,6 @@ const groups: ModelInput[] = ['audio', 'image', 'text']
   </div>
   <div class="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
     <small class="readout text-fg-3">© {new Date().getFullYear()} runonweb.ai · v{SITE.version} · MIT</small>
-    <span class="readout text-fg-3">Data sent to servers: 0 bytes</span>
+    <span class="readout text-fg-3">Your inputs stay on your device</span>
   </div>
 </footer>

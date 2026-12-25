@@ -28,7 +28,9 @@ if (canvas) {
   let img: ImageData
   let px: Uint8ClampedArray
   let nxArr = new Float32Array(0)
-  let nx7Arr = new Float32Array(0)
+  let sinX = new Float32Array(0)
+  let cosX = new Float32Array(0)
+  let glowX = new Float32Array(0)
   let fadeXArr = new Float32Array(0)
   const target = { x: 0.7, y: 0.4 }
   const pointer = { x: 0.7, y: 0.4 }
@@ -53,12 +55,15 @@ if (canvas) {
       px[i + 2] = ab
     }
     nxArr = new Float32Array(W)
-    nx7Arr = new Float32Array(W)
+    sinX = new Float32Array(W)
+    cosX = new Float32Array(W)
+    glowX = new Float32Array(W)
     fadeXArr = new Float32Array(W)
     for (let x = 0; x < W; x++) {
       const nx = x / W
       nxArr[x] = nx
-      nx7Arr[x] = nx * 7
+      sinX[x] = Math.sin(nx * 7)
+      cosX[x] = Math.cos(nx * 7)
       fadeXArr[x] = Math.pow(nx, 1.6) * 0.5
     }
   }
@@ -95,20 +100,27 @@ if (canvas) {
     const t06 = t * 0.6
     const t04 = t * 0.4
 
+    // Separate the Gaussian and use sin(a + b) so expensive functions run
+    // once per column or row. The CSS mask hides the leftmost 30%.
+    const first = Math.max(0, Math.floor(W * 0.3) - 1)
+    for (let x = first; x < W; x++) {
+      const dx = nxArr[x]! - pxPtr
+      glowX[x] = Math.exp(-10 * dx * dx)
+    }
     for (let y = 0; y < H; y++) {
       const ny = y / H
       const dy = (ny - pyPtr) * aspect
-      const dy2 = dy * dy
+      const glowY = Math.exp(-10 * dy * dy) * 0.55
       const fadeY = 1 - ny * 0.35
-      const sinY = Math.sin(ny * 5 - t04) * 1.3 + t06
+      const phase = Math.sin(ny * 5 - t04) * 1.3 + t06
+      const sinY = Math.sin(phase)
+      const cosY = Math.cos(phase)
       const bayerRow = bayer[y & 3]!
       const rowOffset = y * W
 
-      for (let x = 0; x < W; x++) {
-        const dx = nxArr[x]! - pxPtr
-        const glow = Math.exp(-(dx * dx + dy2) * 10)
-        const wave = 0.5 + 0.5 * Math.sin(nx7Arr[x]! + sinY)
-        const v = Math.min(1, wave * fadeXArr[x]! * fadeY + glow * 0.55)
+      for (let x = first; x < W; x++) {
+        const wave = 0.5 + 0.5 * (sinX[x]! * cosY + cosX[x]! * sinY)
+        const v = Math.min(1, wave * fadeXArr[x]! * fadeY + glowX[x]! * glowY)
         const on = v > bayerRow[x & 3]!
         const i = (rowOffset + x) * 4
         px[i + 3] = on ? 255 * Math.min(1, 0.3 + v * 0.5) : 0
@@ -124,8 +136,12 @@ if (canvas) {
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
   }
 
+  const onResize = () => {
+    resize()
+    if (reduce) frame(0)
+  }
   resize()
-  addEventListener('resize', resize, { passive: true })
+  addEventListener('resize', onResize, { passive: true })
   const host = canvas.parentElement ?? canvas
   const onPointerMove = (e: PointerEvent) => {
     target.x = (e.clientX - rectLeft) / rectWidth
@@ -162,7 +178,7 @@ if (canvas) {
     io?.disconnect()
     document.removeEventListener('visibilitychange', onVisibilityChange)
     host.removeEventListener('pointermove', onPointerMove)
-    removeEventListener('resize', resize)
+    removeEventListener('resize', onResize)
   }
 }
 })

@@ -68,6 +68,10 @@ function render(models: CachedModel[]) {
 }
 
 async function refresh() {
+  void isWebGPUAvailable().then((ok) => {
+    if (backendLed) backendLed.style.setProperty('--hue', ok ? '#3dff7a' : 'var(--color-danger)')
+    if (backendEl) backendEl.textContent = ok ? 'WebGPU' : 'WASM'
+  })
   try {
     const [models, est] = await Promise.all([listCachedModels(), storageEstimate()])
     render(models)
@@ -117,11 +121,6 @@ toggle?.addEventListener('click', () => {
     panel.hidden = !panel.hidden
     if (!panel.hidden) void refresh()
   }
-})
-
-void isWebGPUAvailable().then((ok) => {
-  if (backendLed) backendLed.style.setProperty('--hue', ok ? '#3dff7a' : 'var(--color-danger)')
-  if (backendEl) backendEl.textContent = ok ? 'WebGPU' : 'WASM'
 })
 
 // Light the dot without opening the panel when something is already cached.

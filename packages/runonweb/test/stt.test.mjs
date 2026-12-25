@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict'
-import { beforeEach, mock, test } from 'node:test'
+import { beforeEach, mock, test } from 'bun:test'
 
 const calls = []
 const env = { allowLocalModels: false, allowRemoteModels: true, localModelPath: '', backends: { onnx: { wasm: {} } } }
 
-mock.module('@huggingface/transformers', {
-  namedExports: {
-    env,
-    pipeline: async (_task, model, options) => {
-      calls.push({ model, options })
-      return async () => ({ text: '' })
-    },
+mock.module('@huggingface/transformers', () => ({
+  env,
+  pipeline: async (_task, model, options) => {
+    calls.push({ model, options })
+    return async () => ({ text: '' })
   },
-})
+}))
 
 const { SpeechToText } = await import('../src/stt/index.ts')
 

@@ -13,7 +13,7 @@
   --color-bg-4: #222226;
   --color-fg: #f2f2ee;
   --color-fg-2: #a3a3a8;
-  --color-fg-3: #66666d;
+  --color-fg-3: #909097;
   --color-line: rgb(255 255 255 / 0.09);
   --color-line-2: rgb(255 255 255 / 0.16);
   --color-accent: #ffb340;
@@ -310,7 +310,7 @@ h4 {
     text-decoration-color: currentColor;
   }
   .spec-chip {
-    @apply inline-flex h-6 items-center gap-1.5 rounded-md border border-line bg-bg-3 px-2 font-mono text-[12px] leading-none whitespace-nowrap text-fg-2;
+    @apply inline-flex min-h-6 items-center gap-1.5 rounded-md border border-line bg-bg-3 px-2 py-1 font-mono text-[12px] leading-tight text-fg-2;
   }
   .spec-chip--hue {
     color: var(--hue, var(--color-accent));
@@ -354,20 +354,20 @@ h4 {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
-.motif-cell {
+:is(.motif-fast, .motif-slow) {
   transition: opacity 120ms linear;
 }
-.group:hover .motif-cell:nth-child(3n),
-.motif-live .motif-cell:nth-child(3n) {
+.group:hover .motif-fast,
+.motif-live .motif-fast {
   animation: flicker 900ms steps(2) infinite;
 }
-.group:hover .motif-cell:nth-child(5n),
-.motif-live .motif-cell:nth-child(5n) {
+.group:hover .motif-slow,
+.motif-live .motif-slow {
   animation: flicker 1300ms steps(2) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .group:hover .motif-cell,
-  .motif-live .motif-cell {
+  .group:hover :is(.motif-fast, .motif-slow),
+  .motif-live :is(.motif-fast, .motif-slow) {
     animation: none;
   }
 }

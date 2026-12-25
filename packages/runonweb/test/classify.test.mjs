@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mock, test } from 'node:test'
+import { mock, test } from 'bun:test'
 
 /** One ONNX Runtime build: its settings, and a session that loads anything. */
 const ortBuild = () => ({
@@ -10,11 +10,9 @@ const ortBuild = () => ({
 const wasmBuild = ortBuild()
 const webgpuBuild = ortBuild()
 
-mock.module('onnxruntime-web/wasm', { namedExports: wasmBuild })
-mock.module('onnxruntime-web/webgpu', { namedExports: webgpuBuild })
-mock.module('@huggingface/transformers', {
-  namedExports: { PreTrainedTokenizer: class {} },
-})
+mock.module('onnxruntime-web/wasm', () => wasmBuild)
+mock.module('onnxruntime-web/webgpu', () => webgpuBuild)
+mock.module('@huggingface/transformers', () => ({ PreTrainedTokenizer: class {} }))
 
 // The smallest model the loader accepts: a one-number head and no cache layers.
 const files = {

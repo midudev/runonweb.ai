@@ -1,3 +1,12 @@
+import { PAIRS } from 'runonweb/translate'
+
+const routes = Object.values(PAIRS)
+export const translationCoverage = {
+  direct: routes.length,
+  fromEnglish: routes.filter(({ from }) => from === 'en').length,
+  toEnglish: routes.filter(({ to }) => to === 'en').length,
+}
+
 export type WebGPULevel = 'required' | 'recommended' | 'optional' | 'opt-in' | 'none'
 export type ModelInput = 'audio' | 'image' | 'text'
 export type ModelStatus = 'available' | 'beta'
@@ -79,7 +88,7 @@ export const models: Model[] = [
     task: 'OCR',
     tagline: 'Read text from any photo. Pick the size.',
     description:
-      'Extract printed and scene text in the browser. Three sizes (tiny, small, medium) so you can trade a few megabytes for accuracy. Nothing is uploaded.',
+      'Convert photos, receipts and scanned documents to text in your browser with PP-OCRv6. Choose from three model sizes and get a confidence score for each line.',
     packagePath: 'runonweb/ocr',
     input: 'image',
     status: 'available',
@@ -141,7 +150,7 @@ ocr.dispose()`,
     task: 'Background removal',
     tagline: 'Drop a photo, get a transparent PNG.',
     description:
-      'Remove image backgrounds client-side. Drop a photo and get a PNG with an alpha channel. Private by default, and offline-capable once the model is cached.',
+      'Remove the background from a photo with BEN2 in your browser. Download a transparent PNG at the original resolution. Your photo stays on your device.',
     packagePath: 'runonweb/remove-bg',
     input: 'image',
     status: 'available',
@@ -204,7 +213,7 @@ remover.dispose()`,
     task: 'Speech-to-Text',
     tagline: 'Transcribe audio without a server.',
     description:
-      'Transcribe audio to text entirely in the browser. Record from the mic or drop a file. Nothing is uploaded, nothing is billed per minute.',
+      'Transcribe speech to text with Whisper in your browser. Record with your microphone or choose an audio file. Your audio stays on your device.',
     packagePath: 'runonweb/stt',
     input: 'audio',
     status: 'beta',
@@ -709,7 +718,7 @@ classifier.dispose()`,
     task: 'Translation',
     tagline: 'Translate text without a server.',
     description:
-      'Translate text entirely in the browser. 21–55 MB per language pair, 58 languages to and from English, plus pairs like Spanish → Italian or Japanese → French through English. Private, offline after the first load, and free of per-character pricing.',
+      `Translate text locally with Firefox Translations. The JavaScript module translates from English into ${translationCoverage.fromEnglish} languages and from ${translationCoverage.toEnglish} languages into English. Pairs such as Spanish to Italian use English as an intermediate step.`,
     packagePath: 'runonweb/translate',
     input: 'text',
     status: 'beta',
@@ -1042,6 +1051,8 @@ gen.dispose()`,
 export function getModel(slug: string): Model | undefined {
   return models.find((m) => m.slug === slug)
 }
+
+export const modelGroups: ModelInput[] = ['audio', 'image', 'text']
 
 export const modelsByInput = (input: ModelInput) => models.filter((m) => m.input === input)
 

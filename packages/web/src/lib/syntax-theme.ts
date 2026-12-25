@@ -158,5 +158,17 @@ export async function highlightCode(code: string, language: string) {
       return highlighter.codeToHtml(code, { lang: 'text', theme: 'vercel-dark' })
     }
   }
-  return highlighter.codeToHtml(code, { lang, theme: 'vercel-dark' })
+  return highlighter.codeToHtml(code, {
+    lang,
+    theme: 'vercel-dark',
+    mergeSameStyleTokens: true,
+    // Unstyled text inherits the foreground from <pre>. Keep Shiki's escaping.
+    transformers: [{
+      line(node) {
+        node.children = node.children.flatMap((child) =>
+          child.type === 'element' && child.properties.style === `color:${c.fg}` ? child.children : [child],
+        )
+      },
+    }],
+  })
 }

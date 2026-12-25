@@ -1,8 +1,7 @@
 ---
 /**
  * Home hero: one usage snippet per model, rotating every few seconds.
- * All snippets are highlighted at build time and stacked in one grid cell,
- * so the panel keeps the height of the tallest one and never jumps.
+ * Pre-highlight at build time, then mount each snippet only on first use.
  */
 import { models } from '../data/models'
 import { HERO_SNIPPETS } from '../data/hero-snippets'
@@ -21,10 +20,11 @@ const slides = await Promise.all(
       /<span class="line"/g,
       () => `<span class="line" style="--line:${i++}"`,
     )
-    return { model: m, html }
+    return { model: m, html, lines: i }
   }),
 )
 const first = models[0]!
+const maxLines = Math.max(...slides.map((slide) => slide.lines))
 ---
 
 <div
@@ -42,7 +42,7 @@ const first = models[0]!
     <span class="hero-code-progress absolute inset-x-0 bottom-0 h-px origin-left bg-[color:var(--hue)]" aria-hidden="true"></span>
   </div>
 
-  <div class="grid min-w-0" aria-live="polite">
+  <div class="hero-code-stack grid min-w-0" style={`--lines:${maxLines}`} aria-live="polite">
     {
       slides.map(({ model, html }, i) => (
         <div
@@ -51,8 +51,10 @@ const first = models[0]!
           data-slug={model.slug}
           data-on={i === 0 ? '' : undefined}
           aria-hidden={i === 0 ? undefined : 'true'}
-          set:html={html}
-        />
+          inert={i !== 0}
+        >
+          {i === 0 ? <Fragment set:html={html} /> : <template set:html={html} />}
+        </div>
       ))
     }
   </div>
@@ -81,6 +83,12 @@ const first = models[0]!
 </div>
 
 <style>
+  /* Reserve the tallest snippet including padding and a horizontal scrollbar. */
+  .hero-code-stack {
+    font-size: 13px;
+    line-height: 1.7;
+    min-height: calc(var(--lines) * 1lh + 1.6rem + 14px);
+  }
   /* Outgoing snippet drops out fast; incoming one prints line by line. */
   .hero-code-slide {
     opacity: 0;
@@ -124,6 +132,7 @@ const first = models[0]!
   .hero-code-slide :global(.line) {
     display: inline-block;
     min-height: 1.7em;
+    vertical-align: top;
   }
   .hero-code-slide[data-on][data-typed] :global(.line) {
     animation: hero-code-line 360ms steps(4, end) both;

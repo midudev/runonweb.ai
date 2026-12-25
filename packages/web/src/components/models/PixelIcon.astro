@@ -10,11 +10,23 @@ interface Props {
 const { rows, hue = 'var(--color-accent)', class: className = '', align = 'center', title } = Astro.props
 const cols = rows[0]?.length ?? 12
 const opacity: Record<string, number> = { '#': 1, '+': 0.6, '-': 0.3, '~': 1 }
-const cells: Array<{ x: number; y: number; a: number; fill: string }> = []
+// Cells with identical color, opacity and blink timing can share one SVG path.
+// The title (when present) counted as the first child in the original blink pattern.
+const paths = new Map<string, { d: string; opacity: number; fill: string; blink: string }>()
+let index = title ? 1 : 0
 rows.forEach((row, y) => {
-  ;[...row].forEach((ch, x) => {
-    const a = opacity[ch]
-    if (a) cells.push({ x, y, a, fill: ch === '~' ? 'var(--color-fg-3)' : 'currentColor' })
+  Array.from(row).forEach((ch, x) => {
+    const alpha = opacity[ch]
+    if (!alpha) return
+    index++
+    const blink = index % 5 === 0 ? 'motif-slow' : index % 3 === 0 ? 'motif-fast' : ''
+    const key = ch + blink
+    let path = paths.get(key)
+    if (!path) {
+      path = { d: '', opacity: alpha, fill: ch === '~' ? 'var(--color-fg-3)' : 'currentColor', blink }
+      paths.set(key, path)
+    }
+    path.d += `M${x} ${y}h1v1h-1z`
   })
 })
 const par = align === 'start' ? 'xMinYMid meet' : 'xMidYMid meet'
@@ -30,5 +42,7 @@ const par = align === 'start' ? 'xMinYMid meet' : 'xMidYMid meet'
   style={`color:${hue}`}
 >
   {title && <title>{title}</title>}
-  {cells.map((c) => <rect class="motif-cell" x={c.x} y={c.y} width="1" height="1" fill={c.fill} opacity={c.a} />)}
+  {Array.from(paths.values(), ({ d, opacity, fill, blink }) => (
+    <path d={d} fill={fill} opacity={opacity} class={blink || undefined} />
+  ))}
 </svg>

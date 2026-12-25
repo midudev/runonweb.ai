@@ -7,15 +7,15 @@
     "dev": "astro dev",
     "build": "astro build && node scripts/omit-oversized-assets.mjs",
     "preview": "astro preview",
-    "preview:worker": "pnpm run build && wrangler dev",
-    "deploy": "pnpm run build && wrangler deploy",
+    "preview:worker": "pnpm run build && astro preview",
+    "deploy": "pnpm run build && cf deploy dist",
     "astro": "astro",
     "check": "astro check"
   },
   "dependencies": {
     "@astrojs/sitemap": "3.7.8",
     "@fontsource-variable/geist": "5.3.0",
-    "@fontsource-variable/geist-mono": "5.3.0",
+    "@fontsource/geist-mono": "5.3.0",
     "@fontsource/geist-pixel": "5.3.0",
     "@resvg/resvg-js": "2.6.2",
     "@tailwindcss/vite": "4.3.3",
@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
-    "typescript": "6.0.3",
-    "wrangler": "4.151.3"
+    "cf": "1.2.0",
+    "typescript": "6.0.3"
   }
 }

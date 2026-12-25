@@ -1,5 +1,5 @@
 /** Per-page SEO: titles, descriptions and JSON-LD built from the model catalog. */
-import { models, INPUT_LABEL, shortSize, type Model } from '../data/models'
+import { models, modelGroups, modelsByInput, shortSize, translationCoverage, type Model } from '../data/models'
 import { SITE, absoluteUrl } from '../data/site'
 
 /**
@@ -9,27 +9,27 @@ import { SITE, absoluteUrl } from '../data/site'
  */
 const MODEL_SEO: Record<string, { title: string; description: string }> = {
   ocr: {
-    title: 'Free OCR in the browser: image to text with PP-OCRv6',
+    title: 'Free OCR to convert images to text in your browser',
     description:
       'Extract text from photos, receipts and documents in your browser with PP-OCRv6. Up to 50 languages, three sizes, free, and no image is ever uploaded.',
   },
   'remove-bg': {
-    title: 'Remove image background in the browser, free',
+    title: 'Free background remover for transparent PNGs',
     description:
       'Remove the background from any photo in your browser and download a transparent PNG. BEN2 runs locally: free, unlimited, no upload.',
   },
   stt: {
-    title: 'Speech-to-text in the browser: free Whisper WebGPU',
+    title: 'Free speech-to-text with Whisper in your browser',
     description:
       'Transcribe audio to text in your browser with Whisper on WebGPU. Record or drop a file: free, unlimited, and no audio leaves your device.',
   },
   caption: {
-    title: 'AI image captions and alt text in the browser',
+    title: 'AI image caption and alt text generator',
     description:
-      'Generate image captions and alt text in 9 languages in your browser with LFM2.5-VL. Free, runs on WebGPU, and no image is uploaded.',
+      'Generate image captions and alt text in 9 languages in your browser with LFM2.5-VL. Use WebGPU or WASM with no image uploads.',
   },
   depth: {
-    title: 'Depth Anything V2 in the browser: free depth maps',
+    title: 'Depth map generator with Depth Anything V2',
     description:
       'Turn any photo into a depth map in your browser with Depth Anything V2. Free, runs on WebGPU or WASM, and the image never leaves your device.',
   },
@@ -39,9 +39,9 @@ const MODEL_SEO: Record<string, { title: string; description: string }> = {
       'Detect and label 80 kinds of objects with bounding boxes in your browser. RF-DETR Nano with a 29 MB WASM download and optional WebGPU acceleration.',
   },
   embed: {
-    title: 'Text embeddings in the browser: MiniLM on WebGPU',
+    title: 'Text embeddings with MiniLM in the browser',
     description:
-      'Create 384-dimension sentence embeddings for semantic search in your browser with all-MiniLM-L6-v2. ~24 MB, free, no text sent anywhere.',
+      'Generate 384-dimensional text embeddings with MiniLM. Compare sentences by cosine similarity and build semantic search in JavaScript with WebGPU or WASM.',
   },
   classify: {
     title: 'Zero-shot text classification in the browser',
@@ -49,22 +49,22 @@ const MODEL_SEO: Record<string, { title: string; description: string }> = {
       'Classify text in your browser: yes/no, multiple-choice and rating questions answered with calibrated probabilities. Free, private, on-device.',
   },
   translate: {
-    title: 'Offline translation in the browser: 58 languages',
+    title: 'Private text translation in your browser',
     description:
-      'Translate between English and 58 languages, or between two of them through English, in your browser with Firefox Translations models. Free, private, and offline after the first load.',
+      `Translate text locally with Firefox Translations. Try a language pair in your browser or use the JavaScript API for ${translationCoverage.direct} direct translation routes.`,
   },
   clean: {
-    title: 'AI transcript cleanup in the browser, free',
+    title: 'Free transcript cleaner for English dictation',
     description:
       'Clean speech-to-text transcripts in your browser: drop filler words, fix self-corrections, format numbers and punctuate. Free and local.',
   },
   emoji: {
-    title: 'Text to emoji AI in the browser: a 4 MB model',
+    title: 'Text to emoji converter with on-device AI',
     description:
       'Turn any English sentence into emojis in your browser with a 4 MB text-to-emoji model. Instant, free, and nothing leaves the tab.',
   },
   image: {
-    title: 'Text-to-image in the browser: FLUX.2 Klein WebGPU',
+    title: 'Text-to-image generator with FLUX.2 Klein',
     description:
       'Generate images from text prompts in your browser with Bonsai Image 4B (FLUX.2 Klein) on WebGPU. No API key, no upload, free.',
   },
@@ -75,23 +75,82 @@ const MODEL_SEO: Record<string, { title: string; description: string }> = {
   },
 }
 
-export function modelFaq(model: Model): Array<{ q: string; a: string }> {
+type Question = { q: string; a: string }
+
+const taskQuestions: Record<string, Question> = {
+  ocr: {
+    q: 'Which OCR size should I use for a receipt?',
+    a: 'Start with Tiny, the 6 MB default for 49 languages. For Japanese, use small or medium. Check the confidence scores and compare unclear lines with the original photo.',
+  },
+  'remove-bg': {
+    q: 'Does the transparent PNG keep the original dimensions?',
+    a: 'Yes. The output has the same width and height as the source photo. The alpha channel stores transparency, including partially transparent edges around hair and fur.',
+  },
+  stt: {
+    q: 'Can Whisper generate timestamps for subtitles?',
+    a: 'Pass `timestamps: "segment"` to get phrase start and end times in seconds. Word mode divides each phrase into words and estimates their timing within the phrase.',
+  },
+  caption: {
+    q: 'How do I turn a caption into accessible alt text?',
+    a: 'Start with the short caption. Verify the details against the image and edit the text to explain its purpose on the page. A purely decorative image can use an empty alt attribute.',
+  },
+  depth: {
+    q: 'How do I read a grayscale depth map?',
+    a: 'Lighter pixels indicate closer surfaces and darker pixels indicate more distant surfaces. The map shows relative depth within the photo. Use it as a mask for blur or parallax effects.',
+  },
+  detect: {
+    q: 'How can I reduce false detections?',
+    a: 'Raise the confidence threshold and check a representative set of images. Lower it if the detector misses objects. The returned boxes use pixel coordinates from the original image.',
+  },
+  embed: {
+    q: 'How do I rank search results by meaning?',
+    a: 'Embed the documents once, then embed the query with the same model. Sort by descending cosine similarity. With the default normalized vectors, a dot product gives the same ranking.',
+  },
+  classify: {
+    q: 'How do I choose a classification threshold?',
+    a: 'Try the question on labeled examples from your own data. Compare false positives and missed matches at several thresholds. Keep the question wording and option order fixed during evaluation.',
+  },
+  translate: {
+    q: 'How does Spanish to Italian translation work?',
+    a: 'Lingo translates Spanish into English, then English into Italian. Both steps run locally. The first use downloads two language pairs. The demo shows the combined download estimate.',
+  },
+  clean: {
+    q: 'How can I clean up a long English transcript?',
+    a: 'Split the transcript at sentence boundaries into chunks under about 1,000 tokens. Use the same style for each chunk, then join the results and check names and numbers against the recording.',
+  },
+  emoji: {
+    q: 'Can I limit the number of emojis?',
+    a: 'Yes. Set `maxEmojis` to cap the sequence. The default limit is 12. Short English sentences with concrete subjects make it easier to check that the symbols fit the message.',
+  },
+  image: {
+    q: 'How much do I need to download to generate an image?',
+    a: 'The first download is about 2.85 GB for binary or 3.28 GB for ternary. Both sizes share about 1.87 GB in the browser cache. Start with binary and a 512 × 512 image. Larger images need more GPU memory.',
+  },
+  tts: {
+    q: 'Which voice model should I choose?',
+    a: 'Try KittenTTS for a small English download, Kokoro for English, Spanish or French, and Supertonic 3 for 31 languages including Japanese, Portuguese and Korean.',
+  },
+}
+
+export function modelFaq(model: Model): Question[] {
+  const task = taskQuestions[model.slug]
   return [
+    ...(task ? [task] : []),
     {
-      q: `Does ${model.name} run on device?`,
-      a: 'Yes. Weights download once and stay in the browser. Nothing is sent to a server.',
+      q: `Does ${model.name} upload my ${model.input}?`,
+      a: 'No. Your browser downloads the model files and processes your input locally. The demo works without an account or API key.',
     },
     {
       q: `Which model does ${model.name} use?`,
-      a: `${model.weights.baseModel} by ${model.weights.author}, under ${model.weights.license}. runonweb loads the \`${model.weights.id}\` weights and runs ${model.weights.runsOn}.`,
+      a: `${model.weights.baseModel} by ${model.weights.author}. The default weights use ${model.weights.runsOn}.`,
     },
     {
-      q: `How big is the ${model.name} download?`,
-      a: `${model.weights.size}, fetched once on first use. The browser caches the weights, so later loads skip the network and keep working offline.`,
+      q: `Does ${model.name} download the weights every time?`,
+      a: `The first download depends on the selected configuration (${model.weights.size}). The browser can reuse cached files until you clear them or the browser evicts them. Changing models may require another download.`,
     },
     {
       q: `What does ${model.name} cost?`,
-      a: `Nothing. runonweb is free and MIT-licensed, with no device limits, tokens or sign-in. The weights keep their own license: ${model.weights.license}.`,
+      a: `The demo is free. The runonweb JavaScript code uses the MIT license. The model weights have their own licensing terms (${model.weights.license}).`,
     },
     {
       q: `Does ${model.name} require WebGPU?`,
@@ -102,10 +161,6 @@ export function modelFaq(model: Model): Array<{ q: string; a: string }> {
           : model.webgpu === 'none'
             ? 'No. You can run this model with WebAssembly in a modern browser.'
             : 'No. WebGPU can speed up inference on supported devices. WebAssembly provides a CPU fallback. Speed and results can vary with the hardware and precision.',
-    },
-    {
-      q: `Can I use a different model with ${model.packagePath}?`,
-      a: 'Yes. See each module’s docs for the options it accepts (`model`, `size`, language…). Check the license and test both backends before shipping.',
     },
   ]
 }
@@ -146,16 +201,17 @@ export function modelJsonLd(model: Model): Array<Record<string, unknown>> {
     {
       '@type': 'SoftwareApplication',
       '@id': `${url}#software`,
-      name: `${model.name} (${model.packagePath})`,
+      name: `${model.name} — ${model.task}`,
       alternateName: model.packagePath,
       description: model.description,
       url,
       applicationCategory: 'DeveloperApplication',
       applicationSubCategory: model.task,
-      operatingSystem: 'Web browser (WebGPU, WebAssembly)',
+      operatingSystem: 'Cross-platform',
       softwareRequirements: BACKEND_REQUIREMENT[model.webgpu],
       softwareVersion: SITE.version,
-      fileSize: shortSize(model).replace('~', ''),
+      isPartOf: { '@id': `${SITE.url}/#software` },
+      featureList: model.tagline,
       downloadUrl: SITE.npm,
       installUrl: SITE.npm,
       license: `https://spdx.org/licenses/${SITE.license}.html`,
@@ -171,13 +227,13 @@ export function modelJsonLd(model: Model): Array<Record<string, unknown>> {
       },
       image: absoluteUrl(`/og/model-${model.slug}.png`),
       publisher: { '@id': `${SITE.url}/#organization` },
-      keywords: [model.task, `${model.task} in the browser`, INPUT_LABEL[model.input], model.weights.baseModel, 'browser AI', 'on-device AI', 'WebGPU', 'WebAssembly', 'JavaScript'].join(', '),
+      softwareHelp: { '@type': 'WebPage', url: absoluteUrl(`/docs#${model.slug}`) },
     },
     {
       '@type': 'BreadcrumbList',
       '@id': `${url}#breadcrumb`,
       itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'Home', item: SITE.url },
+        { '@type': 'ListItem', position: 1, name: 'Home', item: absoluteUrl('/') },
         { '@type': 'ListItem', position: 2, name: 'Models', item: absoluteUrl('/models') },
         { '@type': 'ListItem', position: 3, name: `${model.name}: ${model.task}`, item: url },
       ],
@@ -185,6 +241,7 @@ export function modelJsonLd(model: Model): Array<Record<string, unknown>> {
     {
       '@type': 'FAQPage',
       '@id': `${url}#faq`,
+      isPartOf: { '@id': `${url}#webpage` },
       mainEntity: modelFaq(model).map(({ q, a }) => ({
         '@type': 'Question',
         name: q,
@@ -205,26 +262,29 @@ export function modelSeo(model: Model) {
   }
 }
 
+function modelList(path: string, items: Model[]) {
+  return {
+    '@type': 'ItemList',
+    '@id': `${absoluteUrl(path)}#list`,
+    name: 'runonweb models',
+    numberOfItems: items.length,
+    itemListElement: items.map((m, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: `${m.name} — ${m.task}`,
+      url: absoluteUrl(`/models/${m.slug}`),
+    })),
+  }
+}
+
 export function catalogJsonLd(): Array<Record<string, unknown>> {
   return [
-    {
-      '@type': 'ItemList',
-      '@id': `${absoluteUrl('/models')}#list`,
-      name: 'runonweb models',
-      numberOfItems: models.length,
-      itemListOrder: 'https://schema.org/ItemListOrderAscending',
-      itemListElement: models.map((m, i) => ({
-        '@type': 'ListItem',
-        position: i + 1,
-        name: `${m.name}: ${m.task}`,
-        url: absoluteUrl(`/models/${m.slug}`),
-      })),
-    },
+    modelList('/models', modelGroups.flatMap(modelsByInput)),
     {
       '@type': 'BreadcrumbList',
       '@id': `${absoluteUrl('/models')}#breadcrumb`,
       itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'Home', item: SITE.url },
+        { '@type': 'ListItem', position: 1, name: 'Home', item: absoluteUrl('/') },
         { '@type': 'ListItem', position: 2, name: 'Models', item: absoluteUrl('/models') },
       ],
     },
@@ -238,9 +298,10 @@ export function homeJsonLd(): Array<Record<string, unknown>> {
       '@id': `${SITE.url}/#software`,
       name: SITE.name,
       description: SITE.description,
-      url: SITE.url,
+      url: absoluteUrl('/'),
+      mainEntityOfPage: { '@id': `${SITE.url}/#webpage` },
       applicationCategory: 'DeveloperApplication',
-      operatingSystem: 'Web browser (WebGPU, WebAssembly)',
+      operatingSystem: 'Cross-platform',
       softwareRequirements: 'A modern browser with WebAssembly; WebGPU for the fastest path',
       softwareVersion: SITE.version,
       downloadUrl: SITE.npm,
@@ -252,7 +313,7 @@ export function homeJsonLd(): Array<Record<string, unknown>> {
       publisher: { '@id': `${SITE.url}/#organization` },
       featureList: models.map((m) => `${m.task} (${m.packagePath})`).join(', '),
     },
-    ...catalogJsonLd().slice(0, 1),
+    modelList('/', models),
   ]
 }
 
@@ -262,7 +323,7 @@ export function docsJsonLd(): Array<Record<string, unknown>> {
     {
       '@type': 'TechArticle',
       '@id': `${url}#article`,
-      headline: 'runonweb documentation',
+      headline: 'JavaScript API docs for browser AI models',
       description: DOCS_DESCRIPTION,
       image: absoluteUrl('/og/docs.png'),
       mainEntityOfPage: { '@id': `${url}#webpage` },
@@ -270,14 +331,14 @@ export function docsJsonLd(): Array<Record<string, unknown>> {
       inLanguage: 'en',
       author: { '@id': `${SITE.url}/#organization` },
       publisher: { '@id': `${SITE.url}/#organization` },
-      about: models.map((m) => ({ '@type': 'Thing', name: `${m.name}: ${m.task}`, url: absoluteUrl(`/models/${m.slug}`) })),
+      about: models.map((m) => ({ '@id': absoluteUrl(`/models/${m.slug}#software`) })),
       proficiencyLevel: 'Beginner',
     },
     {
       '@type': 'BreadcrumbList',
       '@id': `${url}#breadcrumb`,
       itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'Home', item: SITE.url },
+        { '@type': 'ListItem', position: 1, name: 'Home', item: absoluteUrl('/') },
         { '@type': 'ListItem', position: 2, name: 'Docs', item: url },
       ],
     },

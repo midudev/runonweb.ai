@@ -1,6 +1,6 @@
 ---
 import type { Model } from '../../data/models'
-import { INPUT_LABEL, models } from '../../data/models'
+import { INPUT_LABEL, getModel, models } from '../../data/models'
 import HeroInstall from '../HeroInstall.astro'
 import CodeBlock from './CodeBlock.astro'
 import PixelIcon from './PixelIcon.astro'
@@ -18,6 +18,24 @@ const backend = wasmDefault
   ? model.webgpu === 'none' ? 'WASM only' : 'WASM · WebGPU opt-in'
   : model.webgpu === 'required' ? 'WebGPU only' : 'WebGPU · WASM fallback'
 const faq = modelFaq(model)
+// Link to a concrete next step with the output of this demo.
+const nextSteps: Record<string, { slug: string; label: string }> = {
+  ocr: { slug: 'translate', label: 'Translate the extracted text' },
+  'remove-bg': { slug: 'caption', label: 'Write alt text for the cutout' },
+  stt: { slug: 'clean', label: 'Clean up an English transcript' },
+  caption: { slug: 'tts', label: 'Read the caption aloud' },
+  depth: { slug: 'detect', label: 'Locate objects in the original photo' },
+  detect: { slug: 'depth', label: 'Estimate depth in the same scene' },
+  embed: { slug: 'classify', label: 'Classify the matching documents' },
+  classify: { slug: 'embed', label: 'Find similar text with embeddings' },
+  translate: { slug: 'tts', label: 'Turn translated text into speech' },
+  clean: { slug: 'translate', label: 'Translate the edited transcript' },
+  emoji: { slug: 'image', label: 'Generate an image from the same prompt' },
+  tts: { slug: 'stt', label: 'Transcribe the generated WAV file' },
+  image: { slug: 'remove-bg', label: 'Remove the generated background' },
+}
+const next = nextSteps[model.slug]
+const related = next && getModel(next.slug)
 type Spec = { k: string; v: string; href?: string; chips?: boolean }
 const specs: Spec[] = [
   { k: 'Package', v: model.packagePath },
@@ -60,7 +78,7 @@ const specs: Spec[] = [
         <p class="prose mt-7 max-w-xl text-[17px]">{model.description}</p>
         <div class="mt-8 flex flex-wrap gap-2">
           <Button href="#demo" variant="primary">Try it now</Button>
-          <Button href={`/docs#${model.slug}`}>Docs</Button>
+          <Button href={`/docs#${model.slug}`}>{model.name} docs</Button>
         </div>
       </div>
 
@@ -91,8 +109,8 @@ const specs: Spec[] = [
 
   <!-- Live demo -->
   <section id="demo" class="container-x mt-20 scroll-mt-6 sm:mt-24" aria-labelledby="demo-title">
-    <div class="mb-5 flex items-end justify-between gap-4">
-      <h2 id="demo-title" class="text-[clamp(1.75rem,3.5vw,2.5rem)] leading-none">Try {model.name}</h2>
+    <div class="mb-5 flex flex-wrap items-end justify-between gap-4">
+      <h2 id="demo-title" class="text-[clamp(1.75rem,3.5vw,2.5rem)] leading-none">{model.task} demo</h2>
       <p class="readout text-fg-3">Runs in this tab · nothing uploaded</p>
     </div>
     <div class="overflow-hidden border border-line bg-bg-2 p-5 sm:p-8">
@@ -100,7 +118,7 @@ const specs: Spec[] = [
     </div>
   </section>
 
-  <div class="container-x grid gap-16 pt-20 sm:pt-24 lg:grid-cols-[1fr_1.35fr] lg:gap-14">
+  <div class="container-x grid grid-cols-1 gap-16 pt-20 sm:pt-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:gap-14">
     <!-- Left column: what it is + specs -->
     <div>
       <section aria-labelledby="about-title">
@@ -108,7 +126,7 @@ const specs: Spec[] = [
       <h2 id="about-title" class="mt-3 text-[clamp(1.75rem,3.5vw,2.5rem)] leading-[1.05]">{model.tagline}</h2>
       {
         model.notes.length > 0 && (
-          <ul class="prose mt-6 list-disc space-y-1.5 pl-5 text-[15px]">
+          <ul class="prose mt-6 wrap-anywhere list-disc space-y-1.5 pl-5 text-[15px]">
             {model.notes.map((note) => (
               <li set:html={note.replace(/`([^`]+)`/g, '<code>$1</code>')} />
             ))}
@@ -116,6 +134,11 @@ const specs: Spec[] = [
         )
       }
 
+      {related && next && (
+        <p class="prose mt-5 text-[15px]">
+          <a href={`/models/${related.slug}`}>{next.label} with {related.name} →</a>
+        </p>
+      )}
       </section>
 
       <section aria-labelledby="specs-title">
@@ -162,7 +185,7 @@ const specs: Spec[] = [
 
       </section>
 
-      <section aria-labelledby="faq-title">
+      <section id="faq" aria-labelledby="faq-title">
       <h2 id="faq-title" class="readout mt-14 text-fg-3">Questions about {model.name}</h2>
       <div class="mt-3 divide-y divide-line border-y border-line">
         {
@@ -172,7 +195,7 @@ const specs: Spec[] = [
                 <h3 class="text-[16px] font-semibold tracking-normal">{q}</h3>
                 <span class="pxl text-fg-3 transition group-open:rotate-45" aria-hidden="true">+</span>
               </summary>
-              <p class="prose mt-3 text-[15px]" set:html={a.replace(/`([^`]+)`/g, '<code>$1</code>')} />
+              <p class="prose mt-3 wrap-anywhere text-[15px]" set:html={a.replace(/`([^`]+)`/g, '<code>$1</code>')} />
             </details>
           ))
         }
