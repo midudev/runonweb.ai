@@ -13,7 +13,7 @@ pnpm check      # astro check (types)
 pnpm build
 ```
 
-Monorepo: the site lives in [`packages/web`](./packages/web) (Astro + Cloudflare Workers) and the library in [`packages/runonweb`](./packages/runonweb). Root scripts forward to `web`. Every push to `main` is built and deployed by Cloudflare Workers Builds on the `runonweb` Worker (root directory `/packages/web`, `pnpm install --frozen-lockfile && pnpm run build`, then `npx wrangler deploy`; build variables `PNPM_VERSION=11.28.0` and `SKIP_DEPENDENCY_INSTALL=1`).
+Monorepo: the site lives in [`packages/web`](./packages/web) (Astro + Cloudflare Workers) and the library in [`packages/runonweb`](./packages/runonweb). Root scripts forward to `web`. Every push to `main` is built and deployed by Cloudflare Workers Builds on the `runonweb` Worker (root directory `/packages/web`, `pnpm install --frozen-lockfile && pnpm run build`, then `pnpm exec cf deploy dist` with build variables `PNPM_VERSION=11.28.0` and `SKIP_DEPENDENCY_INSTALL=1`).
 
 ## Package
 
