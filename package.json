@@ -1,6 +1,7 @@
 {
   "name": "runonweb-ai",
   "type": "module",
+  "packageManager": "pnpm@11.28.2",
   "version": "0.0.1",
   "private": true,
   "engines": {
