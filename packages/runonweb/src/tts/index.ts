@@ -1,10 +1,8 @@
+import { ModelResource } from '../core/model-resource.ts'
 import type { Device, ProgressCallback, ProgressInfo, ResolvedDevice } from '../core/index.ts'
 import { loadWithFallback } from '../core/device.ts'
-import type { LoadedKitten } from './kitten.ts'
-import type { LoadedKokoro } from './kokoro.ts'
-import type { LoadedSupertonic } from './supertonic.ts'
 import { DEFAULT_TTS_SIZE, type TTSSize } from './sizes.ts'
-import { concatFloat32, float32ToWavBlob } from './wav.ts'
+import { concatFloat32, float32ToWavBlob, streamToWavBlob } from './wav.ts'
 import { defaultVoiceFor } from './voices.ts'
 import type { SpeakChunk, TTSResult } from './types.ts'
 
@@ -62,6 +60,12 @@ export type SpeakOptions = {
   steps?: number
 }
 
+type SpeechEngine = {
+  device: ResolvedDevice
+  stream: (text: string, voice: string, speed: number, language: string, steps?: number) => AsyncGenerator<SpeakChunk>
+  dispose: () => void | Promise<void>
+}
+
 /**
  * Text-to-speech that runs entirely in the browser.
  *
@@ -89,14 +93,7 @@ export class TextToSpeech {
   #language: string
   #steps?: number
   #onProgress?: ProgressCallback
-  #kokoro: LoadedKokoro | null = null
-  #kitten: LoadedKitten | null = null
-  #supertonic: LoadedSupertonic | null = null
-  #kokoroMod: typeof import('./kokoro.ts') | null = null
-  #kittenMod: typeof import('./kitten.ts') | null = null
-  #supertonicMod: typeof import('./supertonic.ts') | null = null
-  #loading: Promise<void> | null = null
-  #resolvedDevice: ResolvedDevice | null = null
+  #runtime = new ModelResource(() => this.#loadInternal(), (engine) => engine.dispose())
 
   constructor(options: TTSOptions = {}) {
     this.#size = options.size ?? DEFAULT_TTS_SIZE
@@ -114,7 +111,7 @@ export class TextToSpeech {
   }
 
   get device(): ResolvedDevice | null {
-    return this.#resolvedDevice
+    return this.#runtime.current?.device ?? null
   }
 
   get voice(): string {
@@ -122,71 +119,61 @@ export class TextToSpeech {
   }
 
   async load(): Promise<void> {
-    if (this.#kokoro || this.#kitten || this.#supertonic) return
-    if (this.#loading) return this.#loading
-
-    this.#loading = this.#loadInternal()
-    try {
-      await this.#loading
-    } finally {
-      this.#loading = null
-    }
+    return this.#runtime.load()
   }
 
-  async #loadInternal(): Promise<void> {
+  async #loadInternal(): Promise<SpeechEngine> {
     if (this.#size === 'tiny') {
       const mod = await import('./kitten.ts')
-      this.#kittenMod = mod
-      this.#kitten = await mod.loadKitten(this.#device, this.#onProgress)
-      this.#resolvedDevice = this.#kitten.device
-      return
+      const kitten = await mod.loadKitten(this.#device, this.#onProgress)
+      return {
+        device: kitten.device,
+        stream: (text, voice, speed) => mod.streamKitten(kitten, text, voice, speed),
+        dispose: () => mod.disposeKitten(kitten),
+      }
     }
     if (this.#size === 'multi') {
       const mod = await import('./supertonic.ts')
-      this.#supertonicMod = mod
-      this.#supertonic = await mod.loadSupertonic({
+      const st = await mod.loadSupertonic({
         model: this.#model,
         device: this.#device,
         onProgress: this.#onProgress,
       })
-      this.#resolvedDevice = this.#supertonic.device
-      return
+      return {
+        device: st.device,
+        stream: (text, voice, speed, language, steps) =>
+          mod.streamSupertonic(st, text, voice, speed, language, steps),
+        dispose: () => mod.disposeSupertonic(st),
+      }
     }
     const mod = await import('./kokoro.ts')
-    this.#kokoroMod = mod
-    this.#kokoro = await loadWithFallback(this.#device, (device) =>
+    const kokoro = await loadWithFallback(this.#device, (device) =>
       mod.loadKokoro({ model: this.#model, device, onProgress: this.#onProgress })
     )
-    this.#resolvedDevice = this.#kokoro.device
+    return {
+      device: kokoro.device,
+      stream: (text, voice, speed) => mod.streamKokoro(kokoro, text, voice, speed),
+      dispose: () => mod.disposeKokoro(kokoro),
+    }
   }
 
   /** Yield PCM per sentence so the caller can play audio as it is generated. */
   async *speakStream(text: string, options: SpeakOptions = {}): AsyncGenerator<SpeakChunk> {
     if (!text.trim()) throw new Error('Text is empty')
-    await this.load()
-
-    this.#onProgress?.({ status: 'synthesizing' })
-    const voice = options.voice ?? this.#voice
-    const speed = options.speed ?? this.#speed
-
-    const language = options.language ?? this.#language
-    const steps = options.steps ?? this.#steps
-
-    const stream =
-      this.#size === 'tiny' && this.#kitten && this.#kittenMod
-        ? this.#kittenMod.streamKitten(this.#kitten, text, voice, speed)
-        : this.#size === 'multi' && this.#supertonic && this.#supertonicMod
-          ? this.#supertonicMod.streamSupertonic(this.#supertonic, text, voice, speed, language, steps)
-          : this.#kokoro && this.#kokoroMod
-            ? this.#kokoroMod.streamKokoro(this.#kokoro, text, voice, speed)
-            : null
-
-    if (!stream) throw new Error('TextToSpeech model failed to load')
-
-    for await (const chunk of stream) {
-      yield chunk
+    const { value: engine, release } = await this.#runtime.acquire(this.load())
+    try {
+      this.#onProgress?.({ status: 'synthesizing' })
+      yield* engine.stream(
+        text,
+        options.voice ?? this.#voice,
+        options.speed ?? this.#speed,
+        options.language ?? this.#language,
+        options.steps ?? this.#steps
+      )
+      this.#onProgress?.({ status: 'done' })
+    } finally {
+      release()
     }
-    this.#onProgress?.({ status: 'done' })
   }
 
   /** Synthesize speech from text. Returns PCM samples + sample rate. */
@@ -202,18 +189,16 @@ export class TextToSpeech {
 
   /** Synthesize and return a WAV Blob ready for playback / download. */
   async speakToBlob(text: string, options?: SpeakOptions): Promise<Blob> {
-    const { audio, samplingRate } = await this.speak(text, options)
-    return float32ToWavBlob(audio, samplingRate)
+    // Subclasses may provide their own PCM synthesis via speak().
+    if (this.speak !== TextToSpeech.prototype.speak) {
+      const { audio, samplingRate } = await this.speak(text, options)
+      return float32ToWavBlob(audio, samplingRate)
+    }
+    return streamToWavBlob(this.speakStream(text, options))
   }
 
   dispose(): void {
-    this.#kokoroMod?.disposeKokoro(this.#kokoro)
-    this.#kittenMod?.disposeKitten(this.#kitten)
-    this.#supertonicMod?.disposeSupertonic(this.#supertonic)
-    this.#kokoro = null
-    this.#kitten = null
-    this.#supertonic = null
-    this.#resolvedDevice = null
+    this.#runtime.dispose()
   }
 }
 

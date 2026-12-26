@@ -1,3 +1,4 @@
+import { pipelineResource } from '../core/model-resource.ts'
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
 import { isBackendError, isWebGPUAvailable, supportsShaderF16 } from '../core/device.ts'
 import { loadPipeline, type PipelineLoadOptions } from '../core/pipeline.ts'
@@ -123,9 +124,7 @@ export class TranscriptCleaner {
   #structure: Structure
   #context: Context
   #onProgress?: ProgressCallback
-  #pipe: GenPipe | null = null
-  #loading: Promise<void> | null = null
-  #resolvedDevice: 'webgpu' | 'wasm' | null = null
+  #runtime = pipelineResource(() => this.#loadPipeline())
 
   constructor(options: CleanOptions = {}) {
     this.#model = options.model ?? DEFAULT_MODEL
@@ -139,68 +138,58 @@ export class TranscriptCleaner {
   }
 
   get device(): 'webgpu' | 'wasm' | null {
-    return this.#resolvedDevice
+    return this.#runtime.current?.device ?? null
   }
 
   async load(): Promise<void> {
-    if (this.#pipe) return
-    if (this.#loading) return this.#loading
+    return this.#runtime.load()
+  }
 
-    this.#loading = (async () => {
-      const canUseWebGPU = this.#device !== 'wasm' && (await isWebGPUAvailable())
-      const hasF16 = canUseWebGPU && (await supportsShaderF16())
+  async #loadPipeline() {
+    const canUseWebGPU = this.#device !== 'wasm' && (await isWebGPUAvailable())
+    const hasF16 = canUseWebGPU && (await supportsShaderF16())
 
-      const webgpuAttempts: Array<{ device: 'webgpu' | 'wasm'; dtype: 'q4f16' | 'q4' }> = hasF16
-        ? [
-            { device: 'webgpu', dtype: 'q4f16' },
-            { device: 'webgpu', dtype: 'q4' },
-          ]
-        : [{ device: 'webgpu', dtype: 'q4' }]
+    const webgpuAttempts: Array<{ device: 'webgpu' | 'wasm'; dtype: 'q4f16' | 'q4' }> = hasF16
+      ? [
+          { device: 'webgpu', dtype: 'q4f16' },
+          { device: 'webgpu', dtype: 'q4' },
+        ]
+      : [{ device: 'webgpu', dtype: 'q4' }]
 
-      const attempts: Array<{ device: 'webgpu' | 'wasm'; dtype: 'q4f16' | 'q4' }> =
-        this.#device === 'wasm'
-          ? [{ device: 'wasm', dtype: 'q4' }]
-          : this.#device === 'webgpu'
-            ? webgpuAttempts
-            : canUseWebGPU
-              ? [...webgpuAttempts, { device: 'wasm', dtype: 'q4' }]
-              : [{ device: 'wasm', dtype: 'q4' }]
+    const attempts: Array<{ device: 'webgpu' | 'wasm'; dtype: 'q4f16' | 'q4' }> =
+      this.#device === 'wasm'
+        ? [{ device: 'wasm', dtype: 'q4' }]
+        : this.#device === 'webgpu'
+          ? webgpuAttempts
+          : canUseWebGPU
+            ? [...webgpuAttempts, { device: 'wasm', dtype: 'q4' }]
+            : [{ device: 'wasm', dtype: 'q4' }]
 
-      let lastError: unknown
-      for (const attempt of attempts) {
-        // A chosen dtype is tried once per device.
-        if (this.#dtype && attempts.find((other) => other.device === attempt.device) !== attempt) continue
-        try {
-          const { pipe, device } = await loadPipeline({
-            task: 'text-generation',
-            model: this.#model,
-            modelPath: this.#modelPath,
-            device: attempt.device,
-            // q4f16 matches the official WebGPU demo; q4 is the compatible fallback.
-            dtype: this.#dtype ?? attempt.dtype,
-            onProgress: this.#onProgress,
-          })
-          this.#pipe = pipe
-          this.#resolvedDevice = device
-          return
-        } catch (err) {
-          if (!isBackendError(err)) throw err
-          lastError = err
-        }
+    let lastError: unknown
+    for (const attempt of attempts) {
+      // A chosen dtype is tried once per device.
+      if (this.#dtype && attempts.find((other) => other.device === attempt.device) !== attempt) continue
+      try {
+        return await loadPipeline({
+          task: 'text-generation',
+          model: this.#model,
+          modelPath: this.#modelPath,
+          device: attempt.device,
+          // q4f16 matches the official WebGPU demo; q4 is the compatible fallback.
+          dtype: this.#dtype ?? attempt.dtype,
+          onProgress: this.#onProgress,
+        })
+      } catch (err) {
+        if (!isBackendError(err)) throw err
+        lastError = err
       }
-      const message = lastError instanceof Error ? lastError.message : String(lastError)
-      throw new Error(
-        /^\d+$/.test(message)
-          ? `Could not start S1-mini on this device (${message}). Try again or pass device: "wasm".`
-          : message
-      )
-    })()
-
-    try {
-      await this.#loading
-    } finally {
-      this.#loading = null
     }
+    const message = lastError instanceof Error ? lastError.message : String(lastError)
+    throw new Error(
+      /^\d+$/.test(message)
+        ? `Could not start S1-mini on this device (${message}). Try again or pass device: "wasm".`
+        : message
+    )
   }
 
   /**
@@ -209,13 +198,14 @@ export class TranscriptCleaner {
    */
   async clean(text: string, options: CleanRunOptions = {}): Promise<CleanResult> {
     if (!text.trim()) throw new Error('Text is empty')
-    await this.load()
-    if (!this.#pipe) throw new Error('Cleaner model failed to load')
+    return this.#runtime.run(this.load(), ({ pipe: raw }) => this.#clean(raw as GenPipe, text, options))
+  }
 
+  async #clean(pipe: GenPipe, text: string, options: CleanRunOptions): Promise<CleanResult> {
     const styling = options.styling ?? this.#styling
     const structure = options.structure ?? this.#structure
     const context = options.context ?? this.#context
-    const tokenizer = this.#pipe.tokenizer
+    const tokenizer = pipe.tokenizer
 
     const messages = [
       { role: 'system', content: SYSTEM_PROMPT },
@@ -250,7 +240,7 @@ export class TranscriptCleaner {
       })
     }
 
-    const raw = await this.#pipe(prompt, {
+    const raw = await pipe(prompt, {
       max_new_tokens: maxNewTokens,
       do_sample: false,
       return_full_text: false,
@@ -264,10 +254,7 @@ export class TranscriptCleaner {
   }
 
   dispose(): void {
-    const pipe = this.#pipe
-    this.#pipe = null
-    this.#resolvedDevice = null
-    void pipe?.dispose?.()
+    this.#runtime.dispose()
   }
 }
 

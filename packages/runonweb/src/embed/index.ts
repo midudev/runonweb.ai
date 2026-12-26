@@ -1,3 +1,4 @@
+import { pipelineResource } from '../core/model-resource.ts'
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
 import { loadPipeline, visionOrEmbeddingDtype } from '../core/pipeline.ts'
 
@@ -38,9 +39,18 @@ export class TextEmbedder {
   #pooling: 'mean' | 'cls' | 'none'
   #normalize: boolean
   #onProgress?: ProgressCallback
-  #pipe: (CallableFunction & { dispose?: () => Promise<void> }) | null = null
-  #loading: Promise<void> | null = null
-  #resolvedDevice: 'webgpu' | 'wasm' | null = null
+  #runtime = pipelineResource(() =>
+    loadPipeline({
+      task: 'feature-extraction',
+      model: this.#model,
+      device: this.#device,
+      // fp16 on WebGPU (~45 MB); q8 on WASM (~23 MB).
+      // q8 on WebGPU produces garbage similarities. Never use it there.
+      dtype: visionOrEmbeddingDtype,
+      retryFp32: this.#model === DEFAULT_MODEL,
+      onProgress: this.#onProgress,
+    })
+  )
 
   constructor(options: EmbedOptions = {}) {
     this.#model = options.model ?? DEFAULT_MODEL
@@ -51,52 +61,31 @@ export class TextEmbedder {
   }
 
   get device(): 'webgpu' | 'wasm' | null {
-    return this.#resolvedDevice
+    return this.#runtime.current?.device ?? null
   }
 
   async load(): Promise<void> {
-    if (this.#pipe) return
-    if (this.#loading) return this.#loading
-
-    this.#loading = (async () => {
-      const { pipe, device } = await loadPipeline({
-        task: 'feature-extraction',
-        model: this.#model,
-        device: this.#device,
-        // fp16 on WebGPU (~45 MB); q8 on WASM (~23 MB).
-        // q8 on WebGPU produces garbage similarities. Never use it there.
-        dtype: visionOrEmbeddingDtype,
-        retryFp32: this.#model === DEFAULT_MODEL,
-        onProgress: this.#onProgress,
-      })
-      this.#pipe = pipe
-      this.#resolvedDevice = device
-    })()
-
-    try {
-      await this.#loading
-    } finally {
-      this.#loading = null
-    }
+    return this.#runtime.load()
   }
 
   async embed(text: string | string[]): Promise<EmbedResult> {
     const inputs = Array.isArray(text) ? text : [text]
     if (inputs.length === 0) throw new Error('No text provided')
-    await this.load()
-    if (!this.#pipe) throw new Error('TextEmbedder model failed to load')
+    return this.#runtime.run(this.load(), ({ pipe }) => this.#embed(pipe, inputs))
+  }
 
+  async #embed(pipe: CallableFunction, inputs: string[]): Promise<EmbedResult> {
     this.#onProgress?.({ status: 'embedding' })
 
     let embeddings: Float32Array[]
     if (inputs.length === 1) {
-      const output = await this.#pipe(inputs[0], {
+      const output = await pipe(inputs[0], {
         pooling: this.#pooling,
         normalize: this.#normalize,
       })
       embeddings = [tensorToFloat32(output)]
     } else if (this.#pooling !== 'none') {
-      const output = await this.#pipe(inputs, {
+      const output = await pipe(inputs, {
         pooling: this.#pooling,
         normalize: this.#normalize,
       })
@@ -104,7 +93,7 @@ export class TextEmbedder {
     } else {
       embeddings = []
       for (const item of inputs) {
-        const output = await this.#pipe(item, {
+        const output = await pipe(item, {
           pooling: this.#pooling,
           normalize: this.#normalize,
         })
@@ -120,10 +109,7 @@ export class TextEmbedder {
   }
 
   dispose(): void {
-    const pipe = this.#pipe
-    this.#pipe = null
-    this.#resolvedDevice = null
-    void pipe?.dispose?.()
+    this.#runtime.dispose()
   }
 }
 

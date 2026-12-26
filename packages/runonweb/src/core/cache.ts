@@ -66,12 +66,22 @@ function cachesAvailable(): boolean {
 }
 
 async function responseSize(res: Response): Promise<number> {
-  const len = res.headers.get('content-length')
-  if (len && Number(len) > 0) return Number(len)
+  const length = Number(res.headers.get('content-length'))
+  if (Number.isSafeInteger(length) && length > 0) return length
+  // Cache.match gives us a fresh response. Count chunks without buffering a second copy of the weights.
+  if (!res.body || res.body.locked) return 0
+  const reader = res.body.getReader()
   try {
-    return (await res.clone().blob()).size
+    let bytes = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return bytes
+      bytes += value.byteLength
+    }
   } catch {
     return 0
+  } finally {
+    reader.releaseLock()
   }
 }
 

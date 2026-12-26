@@ -110,3 +110,159 @@ test('does not cache failed responses or interrupted streams', async () => {
   await assert.rejects(download(url, 'model'), /Interrupted/)
   assert.equal(put.mock.calls.length, 0)
 })
+
+test('replaces unreadable cached weights and reuses the repaired entry offline', async () => {
+  let entry = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.error(new Error('Cache read failed'))
+      },
+    }),
+  )
+  const put = mock(async (_key, response) => {
+    entry = response
+  })
+  globalThis.caches = { open: async () => ({ match: async () => entry, put }) }
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () => stream(4))
+  const download = createModelDownloader('models')
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(new Uint8Array(await download(url, 'model')), Uint8Array.of(1, 2, 3, 4))
+  }
+  assert.equal(fetch.mock.calls.length, 1)
+  assert.equal(put.mock.calls.length, 1)
+})
+
+test('a progress callback error on a cache hit never triggers a download', async () => {
+  globalThis.caches = { open: async () => ({ match: async () => stream(4) }) }
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () => stream(4))
+  const download = createModelDownloader('models', {
+    onProgress() {
+      throw new Error('Stopped')
+    },
+  })
+  await assert.rejects(download(url, 'model'), /Stopped/)
+  assert.equal(fetch.mock.calls.length, 0)
+})
+
+test('simultaneous callers share the transfer and get independently transferable buffers', async () => {
+  const put = mock(async () => {})
+  const match = mock(async () => undefined)
+  globalThis.caches = { open: async () => ({ match, put }) }
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () => stream(4))
+  const a = []
+  const b = []
+  const left = createModelDownloader('models', { onProgress: (e) => a.push(e) })
+  const right = createModelDownloader('models', { onProgress: (e) => b.push(e), progress: 'both' })
+  const [one, two, three] = await Promise.all([left(url, 'a'), right(url, 'b'), right(url)])
+  assert.equal(fetch.mock.calls.length, 1)
+  assert.equal(put.mock.calls.length, 1)
+  assert.equal(a[0].file, 'a')
+  assert.equal(b[0].file, 'b')
+  assert.equal(a.at(-1).progress, 100)
+  assert.equal(b.at(-1).status, 'progress_total')
+  assert.equal(b.at(-1).loaded, 4)
+  structuredClone(one, { transfer: [one] })
+  new Uint8Array(two)[0] = 100
+  assert.deepEqual(new Uint8Array(three), Uint8Array.of(1, 2, 3, 4))
+})
+
+test('in-flight requests stay separate by credentials and cache, and never persist after completion', async () => {
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () => stream(4))
+  const a = createModelDownloader('models')
+  const b = createModelDownloader('models', { credentials: 'omit' })
+  const c = createModelDownloader('other')
+  await Promise.all([a(url), b(url), c(url)])
+  await a(url)
+  assert.equal(fetch.mock.calls.length, 4)
+})
+
+test('a failing progress callback rejects only its own transfer and leaves the other observer intact', async () => {
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () => stream(4))
+  const fail = createModelDownloader('models', {
+    onProgress() {
+      throw new Error('Bad observer')
+    },
+  })
+  const events = []
+  const other = createModelDownloader('models', { onProgress: (e) => events.push(e) })
+  const [, file] = await Promise.all([assert.rejects(fail(url, 'a'), /Bad observer/), other(url, 'b')])
+  assert.equal(fetch.mock.calls.length, 1)
+  assert.equal(events.at(-1).progress, 100)
+  assert.equal(file.byteLength, 4)
+})
+
+test('a failed shared transfer can be retried immediately, with each caller receiving its own filename', async () => {
+  const fetch = spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockImplementation(async () => stream(4))
+  const download = createModelDownloader('models')
+  await Promise.all([
+    assert.rejects(download(url, 'left'), /left.*404/),
+    assert.rejects(download(url, 'right'), /right.*404/),
+  ])
+  assert.equal((await download(url, 'retry')).byteLength, 4)
+  assert.equal(fetch.mock.calls.length, 2)
+})
+
+test('a storage exception while reading or writing does not block a usable network response', async () => {
+  const fail = () => {
+    throw new Error('Cache unavailable')
+  }
+  globalThis.caches = { open: async () => ({ match: fail, put: fail }) }
+  spyOn(globalThis, 'fetch').mockImplementation(async () => stream(4))
+  const download = createModelDownloader('models')
+  assert.equal((await download(url, 'a')).byteLength, 4)
+})
+
+test('after the last observer aborts, its immediate retry starts a new stream', async () => {
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () => stream(4))
+  let cancel = true
+  const download = createModelDownloader('models', {
+    onProgress() {
+      if (cancel) {
+        cancel = false
+        throw new DOMException('Stopped', 'AbortError')
+      }
+    },
+  })
+  const retry = await download(url, 'file').catch((error) => {
+    assert.equal(error.name, 'AbortError')
+    return download(url, 'file')
+  })
+  assert.equal(fetch.mock.calls.length, 2)
+  assert.equal(retry.byteLength, 4)
+})
+
+test('a late progress listener receives the remaining updates even when the first caller has no listener', async () => {
+  const started = Promise.withResolvers()
+  let controller
+  let now = 0
+  spyOn(performance, 'now').mockImplementation(() => now)
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(
+    async () =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            controller = c
+          },
+          pull() {
+            started.resolve()
+          },
+        }),
+        { headers: { 'content-length': '4' } },
+      ),
+  )
+  const first = createModelDownloader('models')(url, 'a')
+  await started.promise
+  await Bun.sleep(0)
+  const events = []
+  const second = createModelDownloader('models', { onProgress: (e) => events.push(e.loaded) })(url, 'b')
+  now += 50
+  controller.enqueue(Uint8Array.of(1, 2))
+  controller.enqueue(Uint8Array.of(3, 4))
+  controller.close()
+  const buffers = await Promise.all([first, second])
+  assert.equal(fetch.mock.calls.length, 1)
+  assert.deepEqual(buffers[0], buffers[1])
+  assert.deepEqual(events, [2, 4])
+})

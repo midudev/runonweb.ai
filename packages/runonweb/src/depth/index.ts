@@ -1,3 +1,4 @@
+import { pipelineResource } from '../core/model-resource.ts'
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
 import { imageToPipelineInput, loadPipeline, visionOrEmbeddingDtype } from '../core/pipeline.ts'
 
@@ -34,9 +35,17 @@ export class DepthEstimator {
   #model: string
   #device: Device
   #onProgress?: ProgressCallback
-  #pipe: (CallableFunction & { dispose?: () => Promise<void> }) | null = null
-  #loading: Promise<void> | null = null
-  #resolvedDevice: 'webgpu' | 'wasm' | null = null
+  #runtime = pipelineResource(() =>
+    loadPipeline({
+      task: 'depth-estimation',
+      model: this.#model,
+      device: this.#device,
+      // fp16 on WebGPU (~50 MB); q8 on WASM (~27 MB)
+      dtype: visionOrEmbeddingDtype,
+      retryFp32: this.#model === DEFAULT_MODEL,
+      onProgress: this.#onProgress,
+    })
+  )
 
   constructor(options: DepthOptions = {}) {
     this.#model = options.model ?? DEFAULT_MODEL
@@ -45,41 +54,21 @@ export class DepthEstimator {
   }
 
   get device(): 'webgpu' | 'wasm' | null {
-    return this.#resolvedDevice
+    return this.#runtime.current?.device ?? null
   }
 
   async load(): Promise<void> {
-    if (this.#pipe) return
-    if (this.#loading) return this.#loading
-
-    this.#loading = (async () => {
-      const { pipe, device } = await loadPipeline({
-        task: 'depth-estimation',
-        model: this.#model,
-        device: this.#device,
-        // fp16 on WebGPU (~50 MB); q8 on WASM (~27 MB)
-        dtype: visionOrEmbeddingDtype,
-        retryFp32: this.#model === DEFAULT_MODEL,
-        onProgress: this.#onProgress,
-      })
-      this.#pipe = pipe
-      this.#resolvedDevice = device
-    })()
-
-    try {
-      await this.#loading
-    } finally {
-      this.#loading = null
-    }
+    return this.#runtime.load()
   }
 
   async estimate(image: DepthImageInput): Promise<DepthResult> {
-    await this.load()
-    if (!this.#pipe) throw new Error('DepthEstimator model failed to load')
+    return this.#runtime.run(this.load(), ({ pipe }) => this.#estimate(pipe, image))
+  }
 
+  async #estimate(pipe: CallableFunction, image: DepthImageInput): Promise<DepthResult> {
     this.#onProgress?.({ status: 'processing' })
     const input = await imageToPipelineInput(image)
-    const raw = (await this.#pipe(input)) as {
+    const raw = (await pipe(input)) as {
       depth: {
         width: number
         height: number
@@ -106,10 +95,7 @@ export class DepthEstimator {
   }
 
   dispose(): void {
-    const pipe = this.#pipe
-    this.#pipe = null
-    this.#resolvedDevice = null
-    void pipe?.dispose?.()
+    this.#runtime.dispose()
   }
 }
 

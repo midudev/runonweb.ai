@@ -1,7 +1,10 @@
+import { loadModelPair, notifyReady } from '../core/model-resource.ts'
+import { withModelSource } from '../core/model-source.ts'
 import type { ProgressCallback, ResolvedDevice } from '../core/index.ts'
 import { KOKORO_CACHE_NAME, toProgressInfo } from '../core/index.ts'
 import { phonemizeLang } from './phonemes.ts'
 import { splitUtterances } from './split.ts'
+import { loadVoice } from './voice-loader.ts'
 import { toFloat32 } from './wav.ts'
 import { kokoroPhonemeLang } from './voices.ts'
 import type { SpeakChunk } from './types.ts'
@@ -41,24 +44,24 @@ export async function loadKokoro(options: {
 
   const { StyleTextToSpeech2Model, AutoTokenizer, env } = await import('@huggingface/transformers')
   const { device } = options
-  env.allowLocalModels = false
-  env.allowRemoteModels = true
   const modelId = options.model ?? DEFAULT_MODEL
   const progress_callback = (data: Record<string, unknown>) => {
     options.onProgress?.(toProgressInfo(data))
   }
 
-  const [model, tokenizer] = await Promise.all([
-    StyleTextToSpeech2Model.from_pretrained(modelId, {
-      device,
-      // fp16 / q4f16 produce NaN on the Transformers.js 4 WebGPU runtime; fp32 is clean and fast.
-      dtype: device === 'webgpu' ? 'fp32' : 'q8',
-      progress_callback,
-    }),
-    AutoTokenizer.from_pretrained(modelId, { progress_callback }),
-  ])
+  const [model, tokenizer] = await loadModelPair(
+    withModelSource(env, undefined, () =>
+      StyleTextToSpeech2Model.from_pretrained(modelId, {
+        device,
+        // fp16 / q4f16 produce NaN on the Transformers.js 4 WebGPU runtime; fp32 is clean and fast.
+        dtype: device === 'webgpu' ? 'fp32' : 'q8',
+        progress_callback,
+      })
+    ),
+    withModelSource(env, undefined, () => AutoTokenizer.from_pretrained(modelId, { progress_callback })),
+  )
 
-  options.onProgress?.({ status: 'ready', progress: 100 })
+  notifyReady(options.onProgress, () => model.dispose?.())
   return {
     model: model as unknown as KokoroModel,
     tokenizer: tokenizer as unknown as KokoroTokenizer,
@@ -77,7 +80,7 @@ export async function* streamKokoro(
   if (utterances.length === 0) return
 
   const lang = kokoroPhonemeLang(voice) ?? (voice.startsWith('b') ? 'en-gb' : 'en-us')
-  const stylesPromise = loadVoice(kokoro.modelId, voice)
+  const stylesPromise = loadVoice(kokoro, VOICE_CACHE, voice)
   const transformersPromise = import('@huggingface/transformers')
 
   let nextPhonemesPromise: Promise<string> | null = phonemizeLang(utterances[0]!, lang)
@@ -117,51 +120,8 @@ async function synthesize(
   return toFloat32(waveform.data)
 }
 
-const voiceCache = new Map<string, Promise<Float32Array>>()
-
-/** Fetch `voices/<id>.bin` (510×256 float32 styles indexed by token count) and keep it in the Cache API. */
-function loadVoice(modelId: string, voice: string): Promise<Float32Array> {
-  const key = `${modelId}/${voice}`
-  let pending = voiceCache.get(key)
-  if (!pending) {
-    pending = fetchVoice(modelId, voice).catch((err) => {
-      voiceCache.delete(key)
-      throw err
-    })
-    voiceCache.set(key, pending)
-  }
-  return pending
-}
-
-async function fetchVoice(modelId: string, voice: string): Promise<Float32Array> {
-  const url = `https://huggingface.co/${modelId}/resolve/main/voices/${voice}.bin`
-  let cache: Cache | null = null
-  try {
-    cache = await caches.open(VOICE_CACHE)
-    const hit = await cache.match(url)
-    if (hit) return new Float32Array(await hit.arrayBuffer())
-  } catch {
-    cache = null
-  }
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`Voice "${voice}" not found (${res.status})`)
-  const buffer = await res.arrayBuffer()
-  void cache
-    ?.put(
-      url,
-      new Response(buffer, {
-        headers: {
-          'content-type': 'application/octet-stream',
-          'content-length': String(buffer.byteLength),
-        },
-      })
-    )
-    .catch(() => undefined)
-  return new Float32Array(buffer)
-}
-
 export function disposeKokoro(kokoro: LoadedKokoro | null) {
-  void kokoro?.model.dispose?.()
+  return kokoro?.model.dispose?.()
 }
 
 export { DEFAULT_MODEL as KOKORO_MODEL, SAMPLE_RATE as KOKORO_SAMPLE_RATE }

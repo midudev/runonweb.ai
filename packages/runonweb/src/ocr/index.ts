@@ -300,7 +300,14 @@ function unquoteYaml(value: string): string {
 }
 
 async function imageToPixels(image: OCRImageInput): Promise<{ width: number; height: number; data: Uint8Array }> {
-  if (image instanceof ImageData) {
+  if (typeof image === 'string') {
+    if (typeof Image !== 'undefined') return drawPixels(await loadHtmlImage(image))
+    const response = await fetch(image)
+    if (!response.ok) throw new Error(`Could not load image: ${image} (${response.status})`)
+    image = await response.blob()
+  }
+  // Workers have no DOM constructors. ImageData already exposes RGBA pixels.
+  if ('data' in image) {
     return {
       width: image.width,
       height: image.height,
@@ -308,27 +315,27 @@ async function imageToPixels(image: OCRImageInput): Promise<{ width: number; hei
     }
   }
 
-  let source: CanvasImageSource
-  if (typeof image === 'string') {
-    source = await loadHtmlImage(image)
-  } else if (image instanceof HTMLImageElement) {
-    source = image
-  } else if (image instanceof HTMLCanvasElement) {
-    source = image
-  } else {
-    source = await createImageBitmap(image)
+  if ('width' in image) return drawPixels(image)
+  const bitmap = await createImageBitmap(image)
+  try {
+    return drawPixels(bitmap)
+  } finally {
+    bitmap.close()
   }
+}
 
+function drawPixels(source: HTMLImageElement | HTMLCanvasElement | ImageBitmap) {
   const width = 'naturalWidth' in source ? source.naturalWidth || source.width : source.width
   const height = 'naturalHeight' in source ? source.naturalHeight || source.height : source.height
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
+  const canvas = typeof document === 'undefined'
+    ? new OffscreenCanvas(width, height)
+    : document.createElement('canvas')
+  if (canvas.width !== width) canvas.width = width
+  if (canvas.height !== height) canvas.height = height
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Could not get 2d context')
   ctx.drawImage(source, 0, 0)
   const { data } = ctx.getImageData(0, 0, width, height)
-  if (typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) source.close()
   return {
     width,
     height,

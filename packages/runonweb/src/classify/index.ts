@@ -1,3 +1,4 @@
+import { ModelResource, notifyReady } from '../core/model-resource.ts'
 import type { Device, ProgressCallback, ProgressInfo, ResolvedDevice } from '../core/index.ts'
 import { resolveDevice, takeOrtTurn } from '../core/device.ts'
 import { CACHE_NAME } from '../core/cache.ts'
@@ -152,8 +153,15 @@ export class Classifier {
   #dateFacts: boolean
   #temperature?: number
   #onProgress?: ProgressCallback
-  #rt: Runtime | null = null
-  #loading: Promise<void> | null = null
+  #runtime = new ModelResource(
+    async () => loadRuntime(
+      this.#baseUrl(),
+      await resolveDevice(this.#device),
+      this.#onProgress,
+      this.#wasmPaths
+    ),
+    (rt) => rt.session.release()
+  )
   #queue: Promise<unknown> = Promise.resolve()
 
   constructor(options: ClassifyOptions = {}) {
@@ -172,30 +180,16 @@ export class Classifier {
   }
 
   get device(): ResolvedDevice | null {
-    return this.#rt?.device ?? null
+    return this.#runtime.current?.device ?? null
   }
 
   /** Calibration temperature in use (the checkpoint's unless overridden). */
   get temperature(): number | null {
-    return this.#temperature ?? this.#rt?.config.temperature ?? null
+    return this.#temperature ?? this.#runtime.current?.config.temperature ?? null
   }
 
   async load(): Promise<void> {
-    if (this.#rt) return
-    if (this.#loading) return this.#loading
-    this.#loading = (async () => {
-      this.#rt = await loadRuntime(
-        this.#baseUrl(),
-        await resolveDevice(this.#device),
-        this.#onProgress,
-        this.#wasmPaths
-      )
-    })()
-    try {
-      await this.#loading
-    } finally {
-      this.#loading = null
-    }
+    return this.#runtime.load()
   }
 
   /**
@@ -207,18 +201,18 @@ export class Classifier {
     options: ClassifyRunOptions = {}
   ): Promise<ClassifyResult<Q>> {
     validateRequest(request)
-    await this.load()
-    const run = this.#queue.then(() => this.#classify(request, options))
-    this.#queue = run.catch(() => undefined)
-    return run
+    return this.#runtime.run(this.load(), (rt) => {
+      const run = this.#queue.then(() => this.#classify(rt, request, options))
+      this.#queue = run.then(() => undefined, () => undefined)
+      return run
+    })
   }
 
   async #classify<Q extends Record<string, Question>>(
+    rt: Runtime,
     request: ClassifyRequest<Q>,
     options: ClassifyRunOptions
   ): Promise<ClassifyResult<Q>> {
-    const rt = this.#rt
-    if (!rt) throw new Error('Classifier was disposed')
     const t0 = performance.now()
     this.#onProgress?.({ status: 'classifying' })
 
@@ -238,9 +232,7 @@ export class Classifier {
   }
 
   dispose(): void {
-    const rt = this.#rt
-    this.#rt = null
-    void this.#queue.finally(() => rt?.session.release())
+    this.#runtime.dispose()
   }
 
   #baseUrl(): string {
@@ -409,7 +401,8 @@ async function loadRuntime(
   const download = createModelDownloader(CACHE_NAME, { onProgress, progress: 'both' })
   const transformersPromise = import('@huggingface/transformers')
   // Preload ORT runtime in parallel with network/cache reads
-  void loadOrtForDevice(device, wasmPaths).catch(() => undefined)
+  const preload = loadOrtForDevice(device, wasmPaths)
+  void preload.catch(() => undefined)
 
   const text = new TextDecoder()
   const config = JSON.parse(text.decode(await download(`${base}kev.json`))) as KevConfig
@@ -468,7 +461,7 @@ async function loadRuntime(
   // External data is referenced by file name, relative to the .onnx file.
   const externalData = dataFiles.map((file, i) => ({ path: file.split('/').pop()!, data: data[i]! }))
   const create = async (ep: ResolvedDevice) => {
-    const ort = await loadOrtForDevice(ep, wasmPaths)
+    const ort = await (ep === device ? preload : loadOrtForDevice(ep, wasmPaths))
     const session = await ort.InferenceSession.create(model!, {
       executionProviders: [ep],
       externalData,
@@ -494,6 +487,6 @@ async function loadRuntime(
     runtime = await create('wasm')
   }
 
-  onProgress?.({ status: 'ready', progress: 100 })
+  notifyReady(onProgress, () => runtime.session.release())
   return { ...runtime, tokenizer, config, head: headW, pastFor, device: resolved }
 }

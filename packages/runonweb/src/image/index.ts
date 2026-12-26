@@ -1,3 +1,4 @@
+import { ModelResource } from '../core/model-resource.ts'
 import type { ProgressCallback, ProgressInfo } from '../core/index.ts'
 import { isWebGPUAvailable } from '../core/device.ts'
 import { imageResources } from './resources.ts'
@@ -117,9 +118,7 @@ export class ImageGenerator {
   #steps: number
   #seed?: number
   #onProgress?: ProgressCallback
-  #pipeline: BonsaiImagePipeline | null = null
-  #loading: Promise<void> | null = null
-  #resolvedDevice: 'webgpu' | null = null
+  #runtime = new ModelResource(() => this.#loadPipeline(), (pipeline) => pipeline.destroy())
 
   constructor(options: ImageGeneratorOptions = {}) {
     const size = options.size ?? DEFAULT_IMAGE_SIZE
@@ -132,7 +131,7 @@ export class ImageGenerator {
   }
 
   get device(): 'webgpu' | null {
-    return this.#resolvedDevice
+    return this.#runtime.current ? 'webgpu' : null
   }
 
   get model(): string {
@@ -140,35 +139,24 @@ export class ImageGenerator {
   }
 
   async load(): Promise<void> {
-    if (this.#pipeline) return
-    if (this.#loading) return this.#loading
+    return this.#runtime.load(() => this.#onProgress?.({ status: 'ready', progress: 100 }))
+  }
 
-    this.#loading = (async () => {
-      const [{ BonsaiImagePipeline }, webgpu] = await Promise.all([
-        import('./engine.js'),
-        isWebGPUAvailable(),
-      ])
-      if (!webgpu) {
-        throw new Error('ImageGenerator requires WebGPU. This model has no WASM fallback.')
-      }
-
-      this.#onProgress?.({ status: 'loading', progress: 0 })
-
-      const pipeline = await BonsaiImagePipeline.from_pretrained(this.#modelId, {
-        ...imageResources(this.#modelId),
-        onProgress: mapLoadProgress(this.#onProgress),
-      })
-
-      this.#pipeline = pipeline
-      this.#resolvedDevice = 'webgpu'
-      this.#onProgress?.({ status: 'ready', progress: 100 })
-    })()
-
-    try {
-      await this.#loading
-    } finally {
-      this.#loading = null
+  async #loadPipeline(): Promise<BonsaiImagePipeline> {
+    const [{ BonsaiImagePipeline }, webgpu] = await Promise.all([
+      import('./engine.js'),
+      isWebGPUAvailable(),
+    ])
+    if (!webgpu) {
+      throw new Error('ImageGenerator requires WebGPU. This model has no WASM fallback.')
     }
+
+    this.#onProgress?.({ status: 'loading', progress: 0 })
+    const pipeline = await BonsaiImagePipeline.from_pretrained(this.#modelId, {
+      ...imageResources(this.#modelId),
+      onProgress: mapLoadProgress(this.#onProgress),
+    })
+    return pipeline
   }
 
   async generate(prompt: string, options?: GenerateOptions): Promise<ImageResult> {
@@ -182,10 +170,17 @@ export class ImageGenerator {
       throw new Error('steps must be an integer between 1 and 50')
     }
     options?.signal?.throwIfAborted()
-    await this.load()
-    const pipeline = this.#pipeline
-    if (!pipeline) throw new Error('ImageGenerator model failed to load')
+    return this.#runtime.run(this.load(), (pipeline) => this.#generate(pipeline, text, width, height, steps, options))
+  }
 
+  async #generate(
+    pipeline: BonsaiImagePipeline,
+    text: string,
+    width: number,
+    height: number,
+    steps: number,
+    options?: GenerateOptions
+  ): Promise<ImageResult> {
     options?.signal?.throwIfAborted()
     const seed = options?.seed ?? this.#seed ?? randomSeed()
 
@@ -216,10 +211,7 @@ export class ImageGenerator {
   }
 
   dispose(): void {
-    const pipeline = this.#pipeline
-    this.#pipeline = null
-    this.#resolvedDevice = null
-    void pipeline?.destroy()
+    this.#runtime.dispose()
   }
 }
 

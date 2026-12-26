@@ -1,3 +1,4 @@
+import { pipelineResource } from '../core/model-resource.ts'
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
 import { supportsShaderF16 } from '../core/device.ts'
 import { loadPipeline, type DType, type PipelineLoadOptions } from '../core/pipeline.ts'
@@ -98,9 +99,18 @@ export class SpeechToText {
   #dtype?: PipelineLoadOptions['dtype']
   #language?: string
   #onProgress?: ProgressCallback
-  #pipe: ASRPipeline | null = null
-  #loading: Promise<void> | null = null
-  #resolvedDevice: 'webgpu' | 'wasm' | null = null
+  #runtime = pipelineResource(() =>
+    loadPipeline({
+      task: 'automatic-speech-recognition',
+      model: this.#model,
+      modelPath: this.#modelPath,
+      device: this.#device,
+      dtype: this.#dtype ?? (this.#model === MULTILINGUAL_TINY ? multilingualDtype : undefined),
+      // A chosen dtype is kept as given.
+      retryFp32: !this.#dtype && this.#model === MULTILINGUAL_TINY,
+      onProgress: this.#onProgress,
+    })
+  )
 
   constructor(options: STTOptions = {}) {
     this.#model = options.model ?? DEFAULT_MODEL
@@ -113,34 +123,12 @@ export class SpeechToText {
 
   /** Device actually used after `load()`. */
   get device(): 'webgpu' | 'wasm' | null {
-    return this.#resolvedDevice
+    return this.#runtime.current?.device ?? null
   }
 
   /** Download and initialize the model. Safe to call multiple times. */
   async load(): Promise<void> {
-    if (this.#pipe) return
-    if (this.#loading) return this.#loading
-
-    this.#loading = (async () => {
-      const { pipe, device } = await loadPipeline({
-        task: 'automatic-speech-recognition',
-        model: this.#model,
-        modelPath: this.#modelPath,
-        device: this.#device,
-        dtype: this.#dtype ?? (this.#model === MULTILINGUAL_TINY ? multilingualDtype : undefined),
-        // A chosen dtype is kept as given.
-        retryFp32: !this.#dtype && this.#model === MULTILINGUAL_TINY,
-        onProgress: this.#onProgress,
-      })
-      this.#pipe = pipe as unknown as ASRPipeline
-      this.#resolvedDevice = device
-    })()
-
-    try {
-      await this.#loading
-    } finally {
-      this.#loading = null
-    }
+    return this.#runtime.load()
   }
 
   /**
@@ -154,9 +142,18 @@ export class SpeechToText {
       throw new Error('Use a multilingual model such as onnx-community/whisper-tiny for this language or task')
     }
 
-    await this.load()
-    if (!this.#pipe) throw new Error('SpeechToText model failed to load')
+    return this.#runtime.run(this.load(), ({ pipe }) =>
+      this.#transcribe(pipe as ASRPipeline, audio, language, englishOnly, options)
+    )
+  }
 
+  async #transcribe(
+    pipe: ASRPipeline,
+    audio: STTAudioInput,
+    language: string | undefined,
+    englishOnly: boolean,
+    options?: TranscribeOptions
+  ): Promise<STTResult> {
     this.#onProgress?.({ status: 'transcribing' })
 
     const input = await prepareAudio(audio)
@@ -178,11 +175,11 @@ export class SpeechToText {
 
     const run = async (stream: boolean) => {
       const streamer =
-        stream && onPartial ? await createStreamer(this.#pipe!, (text) => {
+        stream && onPartial ? await createStreamer(pipe, (text) => {
           streamed = text
           onPartial(text)
         }) : undefined
-      return this.#pipe!(input, {
+      return pipe(input, {
         ...base,
         return_timestamps: timestampMode ? true : false,
         ...(streamer ? { streamer } : {}),
@@ -212,10 +209,7 @@ export class SpeechToText {
 
   /** Release model resources. */
   dispose(): void {
-    const pipe = this.#pipe
-    this.#pipe = null
-    this.#resolvedDevice = null
-    void pipe?.dispose?.()
+    this.#runtime.dispose()
   }
 }
 

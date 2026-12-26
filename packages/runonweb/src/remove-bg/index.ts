@@ -1,3 +1,4 @@
+import { pipelineResource } from '../core/model-resource.ts'
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
 import { imageToPipelineInput, loadPipeline } from '../core/pipeline.ts'
 
@@ -61,9 +62,15 @@ export class RemoveBackground {
   #model: string
   #device: Device
   #onProgress?: ProgressCallback
-  #pipe: BackgroundRemovalPipeline | null = null
-  #loading: Promise<void> | null = null
-  #resolvedDevice: 'webgpu' | 'wasm' | null = null
+  #runtime = pipelineResource(() =>
+    loadPipeline({
+      task: 'background-removal',
+      model: this.#model,
+      device: this.#device,
+      dtype: 'fp16',
+      onProgress: this.#onProgress,
+    })
+  )
 
   constructor(options: RemoveBgOptions = {}) {
     this.#model = options.model ?? DEFAULT_MODEL
@@ -73,31 +80,12 @@ export class RemoveBackground {
 
   /** Device actually used after `load()`. */
   get device(): 'webgpu' | 'wasm' | null {
-    return this.#resolvedDevice
+    return this.#runtime.current?.device ?? null
   }
 
   /** Download and initialize the model. Safe to call multiple times. */
   async load(): Promise<void> {
-    if (this.#pipe) return
-    if (this.#loading) return this.#loading
-
-    this.#loading = (async () => {
-      const { pipe, device } = await loadPipeline({
-        task: 'background-removal',
-        model: this.#model,
-        device: this.#device,
-        dtype: 'fp16',
-        onProgress: this.#onProgress,
-      })
-      this.#pipe = pipe as unknown as BackgroundRemovalPipeline
-      this.#resolvedDevice = device
-    })()
-
-    try {
-      await this.#loading
-    } finally {
-      this.#loading = null
-    }
+    return this.#runtime.load()
   }
 
   /**
@@ -109,7 +97,7 @@ export class RemoveBackground {
       return await this.#remove(image)
     } catch (err) {
       // A WebGPU session can load and still die in a shader at run time. Retry once on WASM.
-      if (this.#resolvedDevice !== 'webgpu' || !isWebGpuShaderError(err)) throw err
+      if (this.device !== 'webgpu' || !isWebGpuShaderError(err)) throw err
       this.dispose()
       this.#device = 'wasm'
       return await this.#remove(image)
@@ -117,27 +105,24 @@ export class RemoveBackground {
   }
 
   async #remove(image: RemoveBgImageInput): Promise<Blob> {
-    await this.load()
-    if (!this.#pipe) throw new Error('RemoveBackground model failed to load')
+    return this.#runtime.run(this.load(), async ({ pipe: raw }) => {
+      const pipe = raw as BackgroundRemovalPipeline
+      this.#onProgress?.({ status: 'processing' })
 
-    this.#onProgress?.({ status: 'processing' })
+      const input = await imageToPipelineInput(image)
+      const output = await pipe([input])
+      const result = output[0]
+      if (!result) throw new Error('Background removal produced no output')
 
-    const input = await imageToPipelineInput(image)
-    const output = await this.#pipe([input])
-    const result = output[0]
-    if (!result) throw new Error('Background removal produced no output')
-
-    const blob = await result.toBlob()
-    this.#onProgress?.({ status: 'done' })
-    return blob
+      const blob = await result.toBlob()
+      this.#onProgress?.({ status: 'done' })
+      return blob
+    })
   }
 
   /** Release model resources. */
   dispose(): void {
-    const pipe = this.#pipe
-    this.#pipe = null
-    this.#resolvedDevice = null
-    void pipe?.dispose?.()
+    this.#runtime.dispose()
   }
 }
 

@@ -1,3 +1,5 @@
+import { loadModelPair, ModelResource } from '../core/model-resource.ts'
+import { withModelSource } from '../core/model-source.ts'
 import type { Device, ProgressCallback, ProgressInfo, ResolvedDevice } from '../core/index.ts'
 import { loadWithFallback, supportsShaderF16 } from '../core/device.ts'
 import { imageToPipelineInput } from '../core/pipeline.ts'
@@ -79,6 +81,8 @@ type VlmModel = {
   dispose?: () => Promise<void>
 }
 
+type CaptionSession = { model: VlmModel; processor: VlmProcessor; device: ResolvedDevice }
+
 type VlmProcessor = {
   (image: unknown, text: string, options?: Record<string, unknown>): Promise<Record<string, unknown>>
   apply_chat_template: (messages: unknown, options?: Record<string, unknown>) => string
@@ -158,10 +162,10 @@ export class ImageCaptioner {
   #prompt?: string
   #maxNewTokens?: number
   #onProgress?: ProgressCallback
-  #model: VlmModel | null = null
-  #processor: VlmProcessor | null = null
-  #loading: Promise<void> | null = null
-  #resolvedDevice: 'webgpu' | 'wasm' | null = null
+  #runtime = new ModelResource(
+    () => loadWithFallback(this.#device, (device) => this.#loadOn(device)),
+    ({ model }) => model.dispose?.()
+  )
 
   constructor(options: CaptionOptions = {}) {
     this.#modelId = options.model ?? DEFAULT_MODEL
@@ -174,64 +178,52 @@ export class ImageCaptioner {
   }
 
   get device(): 'webgpu' | 'wasm' | null {
-    return this.#resolvedDevice
+    return this.#runtime.current?.device ?? null
   }
 
   async load(): Promise<void> {
-    if (this.#model) return
-    if (this.#loading) return this.#loading
-
-    this.#loading = loadWithFallback(this.#device, (device) => this.#loadOn(device))
-
-    try {
-      await this.#loading
-    } finally {
-      this.#loading = null
-    }
+    return this.#runtime.load(() => this.#onProgress?.({ status: 'ready', progress: 100 }))
   }
 
-  async #loadOn(device: ResolvedDevice): Promise<void> {
+  async #loadOn(device: ResolvedDevice): Promise<CaptionSession> {
     this.#onProgress?.({ status: 'loading', progress: 0 })
 
     const [{ AutoModelForImageTextToText, AutoProcessor, env }, fp16] = await Promise.all([
       import('@huggingface/transformers'),
       device === 'webgpu' ? supportsShaderF16() : Promise.resolve(false),
     ])
-    env.allowLocalModels = false
-    env.allowRemoteModels = true
 
     const progress_callback = (data: Record<string, unknown>) => {
       this.#onProgress?.(toProgressInfo(data))
     }
 
-    const [model, processor] = await Promise.all([
-      AutoModelForImageTextToText.from_pretrained(this.#modelId, {
-        device,
-        dtype: dtypeFor(device, fp16),
-        progress_callback,
-      }),
-      AutoProcessor.from_pretrained(this.#modelId, { progress_callback }),
-    ])
+    const [model, processor] = await loadModelPair(
+      withModelSource(env, undefined, () =>
+        AutoModelForImageTextToText.from_pretrained(this.#modelId, {
+          device,
+          dtype: dtypeFor(device, fp16),
+          progress_callback,
+        })
+      ),
+      withModelSource(env, undefined, () => AutoProcessor.from_pretrained(this.#modelId, { progress_callback })),
+    )
 
     const proc = processor as unknown as VlmProcessor
     // Images are resized to fit 512×512 anyway; tiling only adds tokens and latency for captions.
     if (proc.image_processor) proc.image_processor.do_image_splitting = false
 
-    this.#model = model as unknown as VlmModel
-    this.#processor = proc
-    this.#resolvedDevice = device
-
-    this.#onProgress?.({ status: 'ready', progress: 100 })
+    return { model: model as unknown as VlmModel, processor: proc, device }
   }
 
   async caption(image: CaptionImageInput, options: CaptionRunOptions = {}): Promise<CaptionResult> {
-    await this.load()
-    const model = this.#model
-    const processor = this.#processor
-    if (!model || !processor) {
-      throw new Error('ImageCaptioner model failed to load')
-    }
+    return this.#runtime.run(this.load(), (session) => this.#caption(session, image, options))
+  }
 
+  async #caption(
+    { model, processor }: CaptionSession,
+    image: CaptionImageInput,
+    options: CaptionRunOptions
+  ): Promise<CaptionResult> {
     this.#onProgress?.({ status: 'captioning' })
 
     const detail = options.detail ?? this.#detail
@@ -275,11 +267,7 @@ export class ImageCaptioner {
   }
 
   dispose(): void {
-    const model = this.#model
-    this.#model = null
-    this.#processor = null
-    this.#resolvedDevice = null
-    void model?.dispose?.()
+    this.#runtime.dispose()
   }
 }
 

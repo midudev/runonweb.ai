@@ -7,7 +7,7 @@ type DownloadOptions = {
   credentials?: RequestCredentials
 }
 
-async function openCache(name: string): Promise<Cache | null> {
+export async function openCache(name: string): Promise<Cache | null> {
   try {
     return typeof caches === 'undefined' ? null : await caches.open(name)
   } catch {
@@ -24,7 +24,13 @@ export function createModelDownloader(cacheName: string, options: DownloadOption
   function report(file: string, loaded: number, total?: number) {
     if (!onProgress) return
     if (progress !== 'total') {
-      onProgress({ status: 'progress', file, loaded, total, progress: total ? (loaded / total) * 100 : undefined })
+      onProgress({
+        status: 'progress',
+        file,
+        loaded,
+        total,
+        progress: total ? (loaded / total) * 100 : undefined,
+      })
     }
     if (progress === 'file') return
 
@@ -45,65 +51,156 @@ export function createModelDownloader(cacheName: string, options: DownloadOption
 
   // Omit file for metadata (dictionary, config) that doesn't count towards progress.
   return async function download(url: string, file?: string): Promise<ArrayBuffer> {
-    const cache = await cachePromise
-    const hit = await cache?.match(url).catch(() => undefined)
-    if (hit) {
-      const buffer = await hit.arrayBuffer()
-      if (file) report(file, buffer.byteLength, buffer.byteLength)
-      return buffer
-    }
-
-    const response = await fetch(url, { credentials })
-    if (!response.ok) throw new Error(`Could not load ${file ?? url} (${response.status})`)
-    const buffer = file
-      ? await readWithProgress(response, onProgress && ((loaded, total) => report(file, loaded, total)))
-      : await response.arrayBuffer()
-    if (file) report(file, buffer.byteLength, buffer.byteLength)
-
-    // A full cache or private browsing must not prevent using the downloaded model.
-    if (cache) {
-      const headers = {
-        'content-length': String(buffer.byteLength),
-        'content-type': response.headers.get('content-type') ?? 'application/octet-stream',
+    const update =
+      file && onProgress ? (loaded: number, total?: number) => report(file, loaded, total) : undefined
+    const key = JSON.stringify([cacheName, credentials, url])
+    const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = { file, update, resolve, reject }
+      const existing = transfers.get(key)
+      if (existing) {
+        existing.add(reader)
+        return
       }
-      void cache.put(url, new Response(buffer, { headers })).catch(() => undefined)
-    }
+      const readers = new Set([reader])
+      transfers.set(key, readers)
+      void transfer(key, readers, cachePromise, url, credentials)
+    })
+    update?.(buffer.byteLength, buffer.byteLength)
     return buffer
   }
 }
 
-async function readWithProgress(
-  response: Response,
-  update?: (loaded: number, total?: number) => void
-): Promise<ArrayBuffer> {
+type Update = (loaded: number, total?: number) => void
+type Reader = {
+  file?: string
+  update?: Update
+  resolve: (buffer: ArrayBuffer) => void
+  reject: (error: unknown) => void
+}
+
+// Only in-flight reads are shared. Do not retain weights beyond the cache write.
+const transfers = new Map<string, Set<Reader>>()
+
+async function transfer(
+  key: string,
+  readers: Set<Reader>,
+  cachePromise: Promise<Cache | null>,
+  url: string,
+  credentials?: RequestCredentials,
+): Promise<void> {
+  try {
+    const cache = await cachePromise
+    let buffer: ArrayBuffer | undefined
+    try {
+      const hit = await cache?.match(url)
+      buffer = await hit?.arrayBuffer()
+    } catch {
+      // A cached body can fail while being read. Replace it on a successful fetch.
+    }
+    if (!buffer) {
+      const response = await fetch(url, { credentials })
+      if (!response.ok) {
+        for (const reader of readers) {
+          reader.reject(new Error(`Could not load ${reader.file ?? url} (${response.status})`))
+        }
+        return
+      }
+      const update: Update = (loaded, total) => {
+        for (const reader of [...readers]) {
+          try {
+            reader.update?.(loaded, total)
+          } catch (error) {
+            readers.delete(reader)
+            reader.reject(error)
+            if (!readers.size) throw error
+          }
+        }
+      }
+      // Another instance can subscribe to progress after the response has started.
+      buffer = [...readers].some((reader) => reader.file)
+        ? await readWithProgress(response, update)
+        : await response.arrayBuffer()
+      if (cache) void storeInCache(cache, url, buffer, response.headers.get('content-type'))
+    }
+
+    // OCR detaches weights and Bergamot transfers them to a worker. Make one
+    // independent copy per extra caller, leaving the single-reader path zero-copy.
+    let remaining = readers.size
+    for (const reader of readers) {
+      try {
+        reader.resolve(--remaining ? buffer.slice(0) : buffer)
+      } catch (error) {
+        // A failed allocation for a large copy must not discard the original.
+        reader.reject(error)
+      }
+    }
+  } catch (error) {
+    for (const reader of readers) reader.reject(error)
+  } finally {
+    transfers.delete(key)
+  }
+}
+
+export async function storeInCache(cache: Cache, url: string, buffer: ArrayBuffer, type: string | null) {
+  try {
+    const headers = {
+      'content-length': String(buffer.byteLength),
+      'content-type': type ?? 'application/octet-stream',
+    }
+    await cache.put(url, new Response(buffer, { headers }))
+  } catch {
+    // A full cache or private browsing must not prevent using the downloaded model.
+  }
+}
+
+async function readWithProgress(response: Response, update: Update): Promise<ArrayBuffer> {
   if (!response.body) return response.arrayBuffer()
   const length = Number(response.headers.get('content-length'))
   const total = Number.isSafeInteger(length) && length > 0 ? length : undefined
   // Preallocate large weights even without a progress callback to avoid a second full-size copy.
-  if (!total && !update) return response.arrayBuffer()
-  let bytes = new Uint8Array(total ?? 0)
+  let bytes = total ? new Uint8Array(total) : undefined
+  const extra: Uint8Array[] = []
   let loaded = 0
   let lastEmit = performance.now()
-  update?.(0, total)
   const reader = response.body.getReader()
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    const end = loaded + value.byteLength
-    if (end > bytes.byteLength) {
-      const grown = new Uint8Array(Math.max(bytes.byteLength * 2, end))
-      grown.set(bytes.subarray(0, loaded))
-      bytes = grown
-    }
-    bytes.set(value, loaded)
-    loaded = end
-    if (update && loaded !== total) {
-      const now = performance.now()
-      if (now - lastEmit >= 32) {
-        lastEmit = now
-        update(loaded, total && loaded < total ? total : undefined)
+  try {
+    update(0, total)
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const end = loaded + value.byteLength
+      if (bytes && end <= bytes.byteLength) {
+        bytes.set(value, loaded)
+      } else {
+        if (bytes) {
+          extra.push(bytes.subarray(0, loaded))
+          bytes = undefined
+        }
+        extra.push(value)
+      }
+      loaded = end
+      if (loaded !== total) {
+        const now = performance.now()
+        if (now - lastEmit >= 32) {
+          lastEmit = now
+          update(loaded, total && loaded < total ? total : undefined)
+        }
       }
     }
+  } catch (error) {
+    void reader.cancel(error).catch(() => undefined)
+    throw error
+  } finally {
+    reader.releaseLock()
   }
-  return loaded === bytes.byteLength ? bytes.buffer : bytes.slice(0, loaded).buffer
+
+  if (bytes) return loaded === bytes.byteLength ? bytes.buffer : bytes.slice(0, loaded).buffer
+  // Unknown or inaccurate lengths: join the streamed chunks only once.
+  const result = new Uint8Array(loaded)
+  let offset = 0
+  for (const chunk of extra) {
+    result.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return result.buffer
 }

@@ -1,3 +1,4 @@
+import { pipelineResource } from '../core/model-resource.ts'
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
 import { BergamotEngine, DEFAULT_MODEL_PATH, hasPair, resolveRoute, type Route } from './bergamot.ts'
 import { PAIRS, RUNTIME_CDN, RUNTIME_VERSION, type Architecture, type PairEntry } from './registry.ts'
@@ -70,9 +71,7 @@ export class Translator {
   #to: string
   #onProgress?: ProgressCallback
   #engine: BergamotEngine | null = null
-  #pipe: Pipe | null = null
-  #loading: Promise<void> | null = null
-  #resolvedDevice: 'webgpu' | 'wasm' | null = null
+  #runtime = pipelineResource(() => this.#loadTransformers(this.model))
   #modelPath?: string
   #runtimePath?: string
 
@@ -97,7 +96,7 @@ export class Translator {
   }
 
   get device(): 'webgpu' | 'wasm' | null {
-    return this.#resolvedDevice
+    return this.#engine?.loaded ? 'wasm' : this.#runtime.current?.device ?? null
   }
 
   async load(): Promise<void> {
@@ -105,15 +104,7 @@ export class Translator {
       await this.#loadBergamot(this.#from, this.#to)
       return
     }
-    if (this.#pipe) return
-    if (this.#loading) return this.#loading
-
-    this.#loading = this.#loadTransformers(this.#model)
-    try {
-      await this.#loading
-    } finally {
-      this.#loading = null
-    }
+    await this.#runtime.load()
   }
 
   async #loadBergamot(from: string, to: string): Promise<Route> {
@@ -131,21 +122,18 @@ export class Translator {
     const engine = this.#engine
     const route = await engine.load(from, to)
     if (this.#engine !== engine) throw new Error('Translator disposed')
-    this.#resolvedDevice = 'wasm'
     return route
   }
 
-  async #loadTransformers(model: string): Promise<void> {
+  async #loadTransformers(model: string) {
     const { loadPipeline } = await import('../core/pipeline.ts')
-    const { pipe, device } = await loadPipeline({
+    return loadPipeline({
       task: 'translation',
       model,
       device: this.#device,
       dtype: 'q8',
       onProgress: this.#onProgress,
     })
-    this.#pipe = pipe
-    this.#resolvedDevice = device
   }
 
   /**
@@ -163,25 +151,23 @@ export class Translator {
         `${this.#model} only translates ${this.#from} → ${this.#to}. Create a new Translator for ${src} → ${tgt}, or use model '${MULTILINGUAL_MODEL}'.`
       )
     }
-    const route = this.#model ? null : await this.#loadBergamot(src, tgt)
-    if (this.#model) await this.load()
-    this.#onProgress?.({ status: 'translating' })
-
     let result: string
-    if (route && this.#engine) {
+    if (this.#model) {
+      result = await this.#runtime.run(this.load(), ({ pipe }) => this.#translateTransformers(pipe, text, src, tgt))
+    } else {
+      const route = await this.#loadBergamot(src, tgt)
+      this.#onProgress?.({ status: 'translating' })
+      if (!this.#engine) throw new Error('Translator disposed')
       const [out] = await this.#engine.translate(route, [text], { html: options.html })
       result = out ?? ''
-    } else {
-      result = await this.#translateTransformers(text, src, tgt)
     }
 
     this.#onProgress?.({ status: 'done' })
     return { text: result.trim() }
   }
 
-  async #translateTransformers(text: string, src: string, tgt: string): Promise<string> {
-    const pipe = this.#pipe
-    if (!pipe) throw new Error('Translator model failed to load')
+  async #translateTransformers(pipe: Pipe, text: string, src: string, tgt: string): Promise<string> {
+    this.#onProgress?.({ status: 'translating' })
 
     const raw = (await pipe(text, this.multilingual ? { src_lang: src, tgt_lang: tgt } : {})) as
       | Array<{ translation_text: string }>
@@ -191,13 +177,9 @@ export class Translator {
   }
 
   dispose(): void {
-    const engine = this.#engine
-    const pipe = this.#pipe
+    this.#engine?.dispose()
     this.#engine = null
-    this.#pipe = null
-    this.#resolvedDevice = null
-    engine?.dispose()
-    void pipe?.dispose?.()
+    this.#runtime.dispose()
   }
 }
 

@@ -2,6 +2,7 @@ import type { Device, ProgressCallback, ResolvedDevice } from '../core/index.ts'
 import { SUPERTONIC_CACHE_NAME, supportsShaderF16 } from '../core/index.ts'
 import { loadPipeline, type DType } from '../core/pipeline.ts'
 import { splitUtterances } from './split.ts'
+import { loadVoice } from './voice-loader.ts'
 import { toFloat32 } from './wav.ts'
 import { SUPERTONIC_LANGUAGES, type SupertonicLanguage } from './voices.ts'
 import type { SpeakChunk } from './types.ts'
@@ -64,7 +65,7 @@ export async function* streamSupertonic(
   steps = 5
 ): AsyncGenerator<SpeakChunk> {
   const lang = (SUPERTONIC_LANGUAGES as readonly string[]).includes(language) ? language : 'en'
-  const style = await loadVoice(st.modelId, voice)
+  const style = await loadVoice(st, VOICE_CACHE, supertonicVoiceFile(voice))
   const limit = lang === 'ja' || lang === 'ko' ? 120 : 240
   for (const piece of splitUtterances(text, limit)) {
     const raw = await st.pipe(`<${lang}>${piece}</${lang}>`, {
@@ -76,8 +77,6 @@ export async function* streamSupertonic(
   }
 }
 
-const voiceCache = new Map<string, Promise<Float32Array>>()
-
 /** Supertonic voice ids are `F1`…`F5` and `M1`…`M5`; we expose them as `st_f1`… */
 export function supertonicVoiceFile(voice: string): string {
   const m = /^(?:st_)?([fm])([1-5])$/i.exec(voice)
@@ -85,49 +84,8 @@ export function supertonicVoiceFile(voice: string): string {
   return `${m[1]!.toUpperCase()}${m[2]}`
 }
 
-function loadVoice(modelId: string, voice: string): Promise<Float32Array> {
-  const file = supertonicVoiceFile(voice)
-  const key = `${modelId}/${file}`
-  let pending = voiceCache.get(key)
-  if (!pending) {
-    pending = fetchVoice(modelId, file).catch((err) => {
-      voiceCache.delete(key)
-      throw err
-    })
-    voiceCache.set(key, pending)
-  }
-  return pending
-}
-
-async function fetchVoice(modelId: string, file: string): Promise<Float32Array> {
-  const url = `https://huggingface.co/${modelId}/resolve/main/voices/${file}.bin`
-  let cache: Cache | null = null
-  try {
-    cache = await caches.open(VOICE_CACHE)
-    const hit = await cache.match(url)
-    if (hit) return new Float32Array(await hit.arrayBuffer())
-  } catch {
-    cache = null
-  }
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`Voice "${file}" not found (${res.status})`)
-  const buffer = await res.arrayBuffer()
-  void cache
-    ?.put(
-      url,
-      new Response(buffer, {
-        headers: {
-          'content-type': 'application/octet-stream',
-          'content-length': String(buffer.byteLength),
-        },
-      })
-    )
-    .catch(() => undefined)
-  return new Float32Array(buffer)
-}
-
 export function disposeSupertonic(st: LoadedSupertonic | null) {
-  void st?.pipe.dispose?.()
+  return st?.pipe.dispose?.()
 }
 
 export { DEFAULT_MODEL as SUPERTONIC_MODEL, SAMPLE_RATE as SUPERTONIC_SAMPLE_RATE }

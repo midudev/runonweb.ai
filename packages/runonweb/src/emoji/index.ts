@@ -1,3 +1,4 @@
+import { pipelineResource } from '../core/model-resource.ts'
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
 import { loadPipeline } from '../core/pipeline.ts'
 
@@ -48,9 +49,16 @@ export class Emojifier {
   #device: Device
   #maxEmojis: number
   #onProgress?: ProgressCallback
-  #pipe: (CallableFunction & { dispose?: () => Promise<void> }) | null = null
-  #loading: Promise<void> | null = null
-  #resolvedDevice: 'webgpu' | 'wasm' | null = null
+  #runtime = pipelineResource(() =>
+    loadPipeline({
+      task: 'text2text-generation',
+      model: this.#model,
+      modelPath: this.#modelPath,
+      device: this.#device,
+      dtype: 'q8',
+      onProgress: this.#onProgress,
+    })
+  )
 
   constructor(options: EmojiOptions = {}) {
     this.#model = options.model ?? DEFAULT_MODEL
@@ -61,60 +69,36 @@ export class Emojifier {
   }
 
   get device(): 'webgpu' | 'wasm' | null {
-    return this.#resolvedDevice
+    return this.#runtime.current?.device ?? null
   }
 
   async load(): Promise<void> {
-    if (this.#pipe) return
-    if (this.#loading) return this.#loading
-
-    this.#loading = (async () => {
-      const { pipe, device } = await loadPipeline({
-        task: 'text2text-generation',
-        model: this.#model,
-        modelPath: this.#modelPath,
-        device: this.#device,
-        dtype: 'q8',
-        onProgress: this.#onProgress,
-      })
-      this.#pipe = pipe
-      this.#resolvedDevice = device
-    })()
-
-    try {
-      await this.#loading
-    } finally {
-      this.#loading = null
-    }
+    return this.#runtime.load()
   }
 
   /** Translate a sentence (English) into a short emoji sequence. */
   async emojify(text: string): Promise<EmojiResult> {
     if (!text.trim()) throw new Error('Text is empty')
-    await this.load()
-    if (!this.#pipe) throw new Error('Emoji model failed to load')
+    return this.#runtime.run(this.load(), async ({ pipe }) => {
+      this.#onProgress?.({ status: 'translating' })
 
-    this.#onProgress?.({ status: 'translating' })
+      const raw = (await pipe(text, {
+        max_new_tokens: this.#maxEmojis + 1,
+        // Each emoji is one token; never emit the same emoji twice.
+        no_repeat_ngram_size: 1,
+      })) as Array<{ generated_text: string }> | { generated_text: string }
 
-    const raw = (await this.#pipe(text, {
-      max_new_tokens: this.#maxEmojis + 1,
-      // Each emoji is one token; never emit the same emoji twice.
-      no_repeat_ngram_size: 1,
-    })) as Array<{ generated_text: string }> | { generated_text: string }
+      const out = Array.isArray(raw) ? raw[0] : raw
+      // The tokenizer separates emojis with spaces; drop them and split back into graphemes.
+      const emojis = (out?.generated_text ?? '').split(/\s+/).filter(Boolean)
 
-    const out = Array.isArray(raw) ? raw[0] : raw
-    // The tokenizer separates emojis with spaces; drop them and split back into graphemes.
-    const emojis = (out?.generated_text ?? '').split(/\s+/).filter(Boolean)
-
-    this.#onProgress?.({ status: 'done' })
-    return { text: emojis.join(''), emojis }
+      this.#onProgress?.({ status: 'done' })
+      return { text: emojis.join(''), emojis }
+    })
   }
 
   dispose(): void {
-    const pipe = this.#pipe
-    this.#pipe = null
-    this.#resolvedDevice = null
-    void pipe?.dispose?.()
+    this.#runtime.dispose()
   }
 }
 

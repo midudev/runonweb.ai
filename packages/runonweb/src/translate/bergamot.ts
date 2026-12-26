@@ -77,6 +77,7 @@ export class BergamotEngine {
   #pending = new Map<number, Pending>()
   #nextId = 1
   #loaded = new Map<string, Promise<void>>()
+  #hasModels = false
 
   constructor(options: BergamotOptions = {}) {
     this.#modelPath = absolute(options.modelPath ?? DEFAULT_MODEL_PATH)
@@ -88,27 +89,33 @@ export class BergamotEngine {
     return this.#modelPath
   }
 
+  get loaded(): boolean {
+    return this.#hasModels
+  }
+
   #call<T>(name: string, args?: Record<string, unknown>, transfer: Transferable[] = []): Promise<T> {
     const worker = this.#worker
     if (!worker) return Promise.reject(new Error('Translator has been disposed'))
     const id = this.#nextId++
     return new Promise<T>((resolve, reject) => {
       this.#pending.set(id, { resolve: resolve as (v: unknown) => void, reject })
-      worker.postMessage({ id, name, args }, transfer)
+      try {
+        worker.postMessage({ id, name, args }, transfer)
+      } catch (error) {
+        this.#pending.delete(id)
+        reject(error)
+      }
     })
   }
 
   /** Boot the worker and instantiate the WASM runtime. Idempotent. */
   init(): Promise<void> {
     if (this.#ready) return this.#ready
-    if (typeof Worker === 'undefined' || typeof Blob === 'undefined') {
-      return Promise.reject(new Error('runonweb/translate needs a browser with Web Workers'))
-    }
-
-    this.#onProgress?.({ status: 'loading', progress: 0 })
-    this.#ready = (async () => {
+    const ready = Promise.resolve().then(async () => {
+      if (this.#ready !== ready) throw new Error('Translator disposed')
+      this.#onProgress?.({ status: 'loading', progress: 0 })
       const { WORKER_SOURCE } = await import('./worker.ts')
-      if (!this.#ready) throw new Error('Translator disposed')
+      if (this.#ready !== ready) throw new Error('Translator disposed')
       this.#workerUrl = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' }))
       const worker = new Worker(this.#workerUrl)
       this.#worker = worker
@@ -131,18 +138,22 @@ export class BergamotEngine {
           pending.resolve(result)
         }
       })
+      // The worker owns all the loaded pairs. After a crash even the successful
+      // loads are stale, so the next request must start with a fresh runtime.
       worker.addEventListener('error', (event: ErrorEvent) => {
-        const err = new Error(event.message || 'Translation worker crashed')
-        for (const p of this.#pending.values()) p.reject(err)
-        this.#pending.clear()
+        if (this.#worker === worker) this.#reset(new Error(event.message || 'Translation worker crashed'))
+      })
+      worker.addEventListener('messageerror', () => {
+        if (this.#worker === worker) this.#reset(new Error('Could not read translation worker response'))
       })
 
       await this.#call<boolean>('init', { runtimePath: this.#runtimePath })
-    })().catch((err) => {
-      this.dispose()
+    }).catch((err) => {
+      if (this.#ready === ready) this.dispose()
       throw err
     })
-    return this.#ready
+    this.#ready = ready
+    return ready
   }
 
   #fileUrl(entry: PairEntry, name: string): string {
@@ -161,16 +172,20 @@ export class BergamotEngine {
         onProgress: this.#onProgress,
         credentials: 'omit',
       })
+      const ready = this.init()
       const [, [model, lex, ...vocabs]] = await Promise.all([
-        this.init(),
+        ready,
         Promise.all([f.model, f.lex, ...vocabNames].map((name) => download(this.#fileUrl(entry, name), name))),
       ])
+      if (this.#ready !== ready) throw new Error('Translator disposed')
       this.#onProgress?.({ status: 'loading', file: key })
       await this.#call<boolean>('loadModel', { key, modelName: f.model, model, lex, vocabs }, [model, lex, ...vocabs])
     })()
 
     this.#loaded.set(key, promise)
-    promise.catch(() => this.#loaded.delete(key))
+    promise.catch(() => {
+      if (this.#loaded.get(key) === promise) this.#loaded.delete(key)
+    })
     return promise
   }
 
@@ -182,7 +197,13 @@ export class BergamotEngine {
         `No Firefox Translations model for ${from} → ${to}. See PAIRS in 'runonweb/translate' for the supported pairs.`
       )
     }
+    // Validate before starting the weight downloads in parallel with init().
+    if (typeof Worker === 'undefined' || typeof Blob === 'undefined') {
+      throw new Error('runonweb/translate needs a browser with Web Workers')
+    }
     await Promise.all(route.map((entry) => this.#loadEntry(entry)))
+    if (!this.#worker) throw new Error('Translator disposed')
+    this.#hasModels = true
     this.#onProgress?.({ status: 'ready', progress: 100 })
     return route
   }
@@ -199,16 +220,21 @@ export class BergamotEngine {
       const key = keyOf(entry)
       if (!this.#loaded.has(key)) continue
       this.#loaded.delete(key)
+      if (!this.#loaded.size) this.#hasModels = false
       await this.#call('freeModel', { key })
     }
   }
 
   dispose(): void {
+    this.#reset(new Error('Translator disposed'))
+  }
+
+  #reset(err: Error): void {
     const worker = this.#worker
     this.#worker = null
     this.#ready = null
     this.#loaded.clear()
-    const err = new Error('Translator disposed')
+    this.#hasModels = false
     for (const p of this.#pending.values()) p.reject(err)
     this.#pending.clear()
     worker?.terminate()

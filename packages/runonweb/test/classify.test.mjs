@@ -62,3 +62,36 @@ test("keeps ONNX Runtime's own paths outside a page when none are given", async 
   assert.equal(webgpuBuild.env.wasm.wasmPaths, undefined)
   classifier.dispose()
 })
+
+test('releases pending classifier sessions only once and can load a new one', async () => {
+  const started = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  const release = mock(async () => {})
+  const create = webgpuBuild.InferenceSession.create
+  webgpuBuild.InferenceSession.create = async () => {
+    started.resolve()
+    await finish.promise
+    return { release }
+  }
+  const classifier = new Classifier({
+    model: 'kev-test',
+    modelPath: 'http://localhost/models/',
+    device: 'webgpu',
+  })
+  try {
+    const loading = classifier.load()
+    await started.promise
+    classifier.dispose()
+    finish.resolve()
+    await loading
+    assert.equal(classifier.device, null)
+    assert.equal(release.mock.calls.length, 1)
+    await classifier.load()
+    assert.equal(classifier.device, 'webgpu')
+    classifier.dispose()
+    classifier.dispose()
+    assert.equal(release.mock.calls.length, 2)
+  } finally {
+    webgpuBuild.InferenceSession.create = create
+  }
+})

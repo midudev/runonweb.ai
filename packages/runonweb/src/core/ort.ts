@@ -9,10 +9,14 @@ let ortPromise: Promise<OrtApi> | undefined
 
 /** PaddleOCR uses the default JSEP build. */
 export function loadOrt(): Promise<OrtApi> {
-  ortPromise ??= import('onnxruntime-web').then((ort) => {
+  if (ortPromise) return ortPromise
+  ortPromise = import('onnxruntime-web').then((ort) => {
     ort.env.wasm.wasmPaths = ORT_WASM
     ort.env.wasm.numThreads = 1
     return ort
+  })
+  void ortPromise.catch(() => {
+    ortPromise = undefined
   })
   return ortPromise
 }
@@ -39,6 +43,7 @@ export function loadOrtForDevice(
       return ort as OrtApi
     })
     ortModules.set(ep, mod)
+    void mod.catch(() => ortModules.delete(ep))
   }
   return mod
 }

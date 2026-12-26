@@ -5,6 +5,8 @@ import {
   type ResolvedDevice,
 } from './index.ts'
 import { isBackendError, loadWithFallback, supportsShaderF16 } from './device.ts'
+import { notifyReady } from './model-resource.ts'
+import { withModelSource } from './model-source.ts'
 
 export type DTypeName = 'auto' | 'fp32' | 'fp16' | 'q8' | 'int8' | 'uint8' | 'q4' | 'bnb4' | 'q4f16'
 export type DType = DTypeName | Record<string, DTypeName>
@@ -51,14 +53,6 @@ export async function loadPipeline(options: PipelineLoadOptions): Promise<Loaded
     // end of the first download and a reload works. One thread avoids the spawn.
     const wasm = env.backends?.onnx?.wasm
     if (wasm && !globalThis.crossOriginIsolated) wasm.numThreads = 1
-    if (options.modelPath) {
-      env.allowLocalModels = true
-      env.allowRemoteModels = false
-      env.localModelPath = options.modelPath
-    } else {
-      env.allowLocalModels = false
-      env.allowRemoteModels = true
-    }
 
     const isNode =
       typeof process !== 'undefined' &&
@@ -66,16 +60,18 @@ export async function loadPipeline(options: PipelineLoadOptions): Promise<Loaded
       typeof window === 'undefined' &&
       !('WorkerGlobalScope' in globalThis)
 
-    const create = (precision: DType) => pipeline(options.task as never, options.model, {
-      device: (isNode && device === 'wasm' ? 'cpu' : device) as never,
-      dtype: precision,
-      progress_callback: (data: Record<string, unknown>) => {
-        options.onProgress?.(toProgressInfo(data))
-      },
-      ...options.pipelineOptions,
-    })
+    const create = (precision: DType) => withModelSource(env, options.modelPath, () =>
+      pipeline(options.task as never, options.model, {
+        device: (isNode && device === 'wasm' ? 'cpu' : device) as never,
+        dtype: precision,
+        progress_callback: (data: Record<string, unknown>) => {
+          options.onProgress?.(toProgressInfo(data))
+        },
+        ...options.pipelineOptions,
+      })
+    )
 
-    let pipe
+    let pipe: LoadedPipeline['pipe']
     try {
       pipe = await create(dtype)
     } catch (error) {
@@ -84,8 +80,8 @@ export async function loadPipeline(options: PipelineLoadOptions): Promise<Loaded
       pipe = await create('fp32')
     }
 
-    options.onProgress?.({ status: 'ready', progress: 100 })
-    return { pipe: pipe as LoadedPipeline['pipe'], device }
+    notifyReady(options.onProgress, () => pipe.dispose?.())
+    return { pipe, device }
   })
 }
 
@@ -102,7 +98,7 @@ export async function imageToPipelineInput(
 
   const { RawImage } = await import('@huggingface/transformers')
 
-  if (image instanceof HTMLImageElement) {
+  if (typeof HTMLImageElement !== 'undefined' && image instanceof HTMLImageElement) {
     if (!image.complete || image.naturalWidth === 0) {
       if (image.src && !image.src.startsWith('blob:')) return image.src
     }
@@ -115,13 +111,13 @@ export async function imageToPipelineInput(
     return RawImage.fromCanvas(canvas)
   }
 
-  if (image instanceof HTMLCanvasElement) {
+  if (typeof HTMLCanvasElement !== 'undefined' && image instanceof HTMLCanvasElement) {
     return RawImage.fromCanvas(image)
   }
 
-  if (image instanceof ImageData) {
+  if (typeof ImageData !== 'undefined' && image instanceof ImageData) {
     return new RawImage(image.data, image.width, image.height, 4)
   }
 
-  return RawImage.fromBlob(image)
+  return RawImage.fromBlob(image as Blob)
 }

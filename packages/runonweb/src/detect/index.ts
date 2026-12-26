@@ -1,3 +1,4 @@
+import { pipelineResource } from '../core/model-resource.ts'
 import type { Device, ProgressCallback, ProgressInfo } from '../core/index.ts'
 import { compactModelDevice } from '../core/device.ts'
 import { imageToPipelineInput, loadPipeline, visionOrEmbeddingDtype } from '../core/pipeline.ts'
@@ -57,9 +58,19 @@ export class ObjectDetector {
   #threshold: number
   #normalized: boolean
   #onProgress?: ProgressCallback
-  #pipe: DetectionPipe | null = null
-  #loading: Promise<void> | null = null
-  #resolvedDevice: 'webgpu' | 'wasm' | null = null
+  #runtime = pipelineResource(() =>
+    loadPipeline({
+      task: 'object-detection',
+      model: this.#model,
+      device: this.#model === DEFAULT_MODEL ? compactModelDevice(this.#device) : this.#device,
+      // RF-DETR fp16 and q4f16 produce identical low logits for unrelated images.
+      // fp32 preserves the detections and runs on GPUs without shader-f16.
+      dtype: isSigmoidModelId(this.#model)
+        ? (device) => device === 'webgpu' ? 'fp32' : 'q8'
+        : visionOrEmbeddingDtype,
+      onProgress: this.#onProgress,
+    })
+  )
 
   constructor(options: DetectOptions = {}) {
     this.#model = options.model ?? DEFAULT_MODEL
@@ -70,55 +81,29 @@ export class ObjectDetector {
   }
 
   get device(): 'webgpu' | 'wasm' | null {
-    return this.#resolvedDevice
+    return this.#runtime.current?.device ?? null
   }
 
   async load(): Promise<void> {
-    if (this.#pipe) return
-    if (this.#loading) return this.#loading
-
-    this.#loading = (async () => {
-      const { pipe, device } = await loadPipeline({
-        task: 'object-detection',
-        model: this.#model,
-        device: this.#model === DEFAULT_MODEL ? compactModelDevice(this.#device) : this.#device,
-        // RF-DETR fp16 and q4f16 produce identical low logits for unrelated images.
-        // fp32 preserves the detections and runs on GPUs without shader-f16.
-        dtype: isSigmoidModelId(this.#model)
-          ? (device) => device === 'webgpu' ? 'fp32' : 'q8'
-          : visionOrEmbeddingDtype,
-        onProgress: this.#onProgress,
-      })
-      this.#pipe = pipe as DetectionPipe
-      this.#resolvedDevice = device
-    })()
-
-    try {
-      await this.#loading
-    } finally {
-      this.#loading = null
-    }
+    return this.#runtime.load()
   }
 
   async detect(image: DetectImageInput): Promise<Detection[]> {
-    await this.load()
-    if (!this.#pipe) throw new Error('ObjectDetector model failed to load')
+    return this.#runtime.run(this.load(), async ({ pipe: raw }) => {
+      const pipe = raw as DetectionPipe
+      this.#onProgress?.({ status: 'processing' })
+      const input = await imageToPipelineInput(image)
+      const detections = usesSigmoid(pipe)
+        ? await detectSigmoid(pipe, input, this.#threshold, this.#normalized)
+        : await detectSoftmax(pipe, input, this.#threshold, this.#normalized)
 
-    this.#onProgress?.({ status: 'processing' })
-    const input = await imageToPipelineInput(image)
-    const detections = usesSigmoid(this.#pipe)
-      ? await detectSigmoid(this.#pipe, input, this.#threshold, this.#normalized)
-      : await detectSoftmax(this.#pipe, input, this.#threshold, this.#normalized)
-
-    this.#onProgress?.({ status: 'done' })
-    return detections
+      this.#onProgress?.({ status: 'done' })
+      return detections
+    })
   }
 
   dispose(): void {
-    const pipe = this.#pipe
-    this.#pipe = null
-    this.#resolvedDevice = null
-    void pipe?.dispose?.()
+    this.#runtime.dispose()
   }
 }
 

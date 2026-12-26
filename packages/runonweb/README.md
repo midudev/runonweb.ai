@@ -34,6 +34,10 @@ const second = await remover.remove(secondFile)
 remover.dispose()
 ```
 
+Concurrent calls to `load()` on one instance share initialization. For OCR, classification, KittenTTS and Firefox Translations, separate instances can also share downloads of the same files. Each instance owns its inference session.
+
+Call `dispose()` when you finish with an instance. You can also call it while a model is loading. It won't cancel a shared download. For OCR, use `await ocr.dispose()` and create a new instance for the next document.
+
 ## Backend selection
 
 The SDK prefers WebGPU when the model supports it. RF-DETR Nano and Kitten default to smaller WASM downloads, even on WebGPU devices. For repeated use, opt in with `device: 'webgpu'`. With `device: 'auto'`, WASM can take over if the adapter is missing or GPU initialization fails. Check `instance.device` after loading. The runtime can still require WASM files for a WebGPU session. Image generation requires WebGPU.
@@ -91,6 +95,8 @@ const { text, lines } = await read(imageFile, {
   size: 'tiny', // default · use 'small' or 'medium' for Japanese
 })
 ```
+
+Inside a Web Worker, pass `ImageData` directly or use a `Blob`, `File` or image URL in browsers with `createImageBitmap` and `OffscreenCanvas`.
 
 ### Text embeddings
 
@@ -169,6 +175,8 @@ const url = URL.createObjectURL(wav)
 
 tts.dispose()
 ```
+
+Use `speakToBlob()` for a WAV download. It encodes each sentence as it arrives, so long recordings use less memory. Use `speak()` for Float32 samples or `speakStream()` for playback while synthesis continues.
 
 Supertonic 3 (`multi`) supports 31 languages at 44.1 kHz. Set `language` on the instance or per call, for example `tts.speakToBlob('Hola mundo', { language: 'es' })` before disposal. The [ONNX export](https://huggingface.co/open-world-group/Supertonic-3-ONNX) uses FP16 on compatible GPUs (~200 MB), FP32 on other GPUs (~398 MB) and a quantized denoiser on WASM (~207 MB).
 

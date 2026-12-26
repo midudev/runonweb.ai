@@ -1,4 +1,5 @@
 import { KITTEN_CACHE_NAME, takeOrtTurn, type Device, type ProgressCallback, type ResolvedDevice } from '../core/index.ts'
+import { notifyReady } from '../core/model-resource.ts'
 import { createModelDownloader } from '../core/download.ts'
 import { compactModelDevice } from '../core/device.ts'
 import { loadOrtForDevice, type OrtApi } from '../core/ort.ts'
@@ -62,7 +63,7 @@ export async function loadKitten(requested: Device, onProgress?: ProgressCallbac
     download(`${HF}int8/resolve/main/voices.npz`, 'voices.npz').then(loadNpz),
   ])
   const session = await ort.InferenceSession.create(model, { executionProviders: [device] })
-  onProgress?.({ status: 'ready', progress: 100 })
+  notifyReady(onProgress, () => session.release())
   return { session, ort, device, voices }
 }
 
@@ -91,7 +92,7 @@ export async function* streamKitten(
 
 export function disposeKitten(loaded: LoadedKitten | null) {
   const session = loaded?.session as { release?: () => Promise<void> } | undefined
-  void session?.release?.()
+  return session?.release?.()
 }
 
 async function inferKitten(
