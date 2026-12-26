@@ -21,7 +21,9 @@ const seo = modelSeo(model)
       <ImageDropzone prefix="dep" />
       <div class="flex flex-wrap gap-2">
         <Button attr="data-dep-run" variant="primary" disabled>Estimate depth</Button>
-        <Button as="a" attr="data-dep-download" hidden download="runonweb-depth.png">Download PNG</Button>
+        <template data-dep-download-template>
+          <Button as="a" attr="data-dep-download" download="runonweb-depth.png">Download PNG</Button>
+        </template>
       </div>
       <div data-dep-preview hidden>
         <compare-slider data-dep-compare data-single class="w-full" style="--compare-bg: #0a0a0b">

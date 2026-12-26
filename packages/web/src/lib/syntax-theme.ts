@@ -18,6 +18,12 @@ const c = {
   property: 'oklch(71.7% 0.1648 250.79360374054167)',
 }
 
+// Share declarations across all snippets instead of repeating inline colors
+// on every token. Shiki uppercases hex values when rendering.
+const colors = [...new Set(Object.values(c))]
+const tokenClasses = new Map(colors.map((value, i) => [`color:${value}`.toLowerCase(), `t${i}`]))
+export const syntaxCss = colors.map((value, i) => `.shiki .t${i}{color:${value}}`).join('')
+
 export const vercelDark: ThemeRegistration = {
   name: 'vercel-dark',
   type: 'dark',
@@ -165,9 +171,17 @@ export async function highlightCode(code: string, language: string) {
     // Unstyled text inherits the foreground from <pre>. Keep Shiki's escaping.
     transformers: [{
       line(node) {
-        node.children = node.children.flatMap((child) =>
-          child.type === 'element' && child.properties.style === `color:${c.fg}` ? child.children : [child],
-        )
+        node.children = node.children.flatMap((child) => {
+          if (child.type !== 'element') return [child]
+          const style = child.properties.style
+          if (style === `color:${c.fg}`) return child.children
+          const token = typeof style === 'string' && tokenClasses.get(style.toLowerCase())
+          if (token) {
+            delete child.properties.style
+            child.properties.className = [token]
+          }
+          return [child]
+        })
       },
     }],
   })

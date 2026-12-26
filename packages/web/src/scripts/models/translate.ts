@@ -1,4 +1,4 @@
-import { Translator, resolveRoute } from 'runonweb/translate'
+import type { Translator } from 'runonweb/translate'
 import { bindSamples, createDemoUI, formatMs, onDemoPage } from './ui.ts'
 
 onDemoPage('tr', () => {
@@ -8,6 +8,7 @@ const fromEl = ui.el<HTMLSelectElement>('from')
 const toEl = ui.el<HTMLSelectElement>('to')
 const swapEl = ui.el<HTMLButtonElement>('swap')
 const routeEl = ui.el('route')
+const routes: Record<string, string> = JSON.parse(routeEl?.dataset.routes ?? '{}')
 const inputEl = ui.el<HTMLTextAreaElement>('input')
 const resultEl = ui.el('result')
 const runBtn = ui.el<HTMLButtonElement>('run')
@@ -15,25 +16,19 @@ const htmlEl = ui.el<HTMLInputElement>('html')
 
 /** One engine serves every pair; models are downloaded on demand and kept in WASM memory. */
 let translator: Translator | null = null
+let disposed = false
 
 function currentPair(): { from: string; to: string } {
   return { from: fromEl?.value ?? 'en', to: toEl?.value ?? 'es' }
 }
 
-const mb = (bytes: number) => `${Math.round((bytes + 5e6) / 1e6)} MB`
-
 /** Direct model or two hops through English, with the download it needs. */
 function showRoute() {
   const { from, to } = currentPair()
-  const route = resolveRoute(from, to)
+  const route = routes[`${from}-${to}`]
   if (runBtn) runBtn.disabled = !route
-  if (!routeEl) return
-  if (!route) {
-    routeEl.textContent = from === to ? 'Pick two different languages' : 'No model for this pair'
-    return
-  }
-  const size = mb(route.reduce((sum, entry) => sum + entry.bytes, 0))
-  routeEl.textContent = route.length > 1 ? `Via English · ${size}` : `Direct · ${size}`
+  if (routeEl) routeEl.textContent = route ?? (from === to ? 'Pick two different languages' : 'No model for this pair')
+  return Boolean(route)
 }
 
 function setBusy(busy: boolean) {
@@ -44,17 +39,8 @@ function setBusy(busy: boolean) {
   if (!busy) showRoute()
 }
 
-async function ensureEngine(): Promise<Translator> {
-  if (translator) return translator
-  const t = new Translator({
-    ...currentPair(),
-    onProgress: ui.onProgress,
-  })
-  translator = t
-  return t
-}
-
 async function runTranslate() {
+  if (runBtn?.disabled) return
   const text = inputEl?.value.trim() ?? ''
   if (!text) {
     ui.setError('Type something to translate')
@@ -64,8 +50,13 @@ async function runTranslate() {
   await ui.run(
     async () => {
       const { from, to } = currentPair()
-      const engine = await ensureEngine()
       ui.setStatus(`Loading ${from} → ${to}…`)
+      if (!translator) {
+        const { Translator } = await import('runonweb/translate')
+        if (disposed) return
+        translator = new Translator({ from, to, onProgress: ui.onProgress })
+      }
+      const engine = translator
       const t0 = performance.now()
       const result = await engine.translate(text, { from, to, html: htmlEl?.checked ?? false })
       if (timingEl) timingEl.textContent = formatMs(performance.now() - t0)
@@ -88,9 +79,9 @@ bindSamples(ui, {
   },
 })
 function onPairChange() {
-  showRoute()
+  if (!showRoute()) return
   const { from, to } = currentPair()
-  if (resolveRoute(from, to)) ui.setStatus(`Pair ${from} → ${to}. Translate to load it`)
+  ui.setStatus(`Pair ${from} → ${to}. Translate to load it`)
 }
 
 fromEl?.addEventListener('change', onPairChange)
@@ -105,6 +96,7 @@ swapEl?.addEventListener('click', () => {
 showRoute()
 
 return () => {
+  disposed = true
   translator?.dispose()
   translator = null
 }

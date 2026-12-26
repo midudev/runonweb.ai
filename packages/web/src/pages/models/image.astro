@@ -68,10 +68,12 @@ const resolutions = [
         </div>
       </div>
       <Samples prefix="img" samples={model.samples} />
-      <textarea data-img-input rows="3" class="field" placeholder="Describe the image…">A small bonsai tree in a quiet ceramic studio, soft morning light, photorealistic</textarea>
+      <textarea data-img-input aria-label="Image prompt" rows="3" class="field" placeholder="Describe the image…">A small bonsai tree in a quiet ceramic studio, soft morning light, photorealistic</textarea>
       <div class="flex flex-wrap items-center gap-2">
         <Button attr="data-img-run" variant="primary">Generate</Button>
-        <Button as="a" attr="data-img-download" hidden download="runonweb-imagine.png">Download PNG</Button>
+        <template data-img-download-template>
+          <Button as="a" attr="data-img-download" download="runonweb-imagine.png">Download PNG</Button>
+        </template>
         <span data-img-seed class="readout text-fg-3"></span>
       </div>
       <div data-img-stage hidden class="imagine-stage">

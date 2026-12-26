@@ -15,6 +15,9 @@
 /samples/*
   Cache-Control: public, max-age=31536000, immutable
 
+/llms-full.txt
+  Link: <https://runonweb.ai/docs>; rel="canonical"
+
 /og/*
   Cache-Control: public, max-age=86400
 

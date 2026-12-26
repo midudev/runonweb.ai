@@ -9,7 +9,6 @@ const timingEl = ui.el('timing')
 const fileInput = ui.el<HTMLInputElement>('file')
 const dropzone = ui.el('dropzone')
 const runBtn = ui.el<HTMLButtonElement>('run')
-const downloadLink = ui.el<HTMLAnchorElement>('download')
 const beforeImg = ui.el<HTMLImageElement>('before')
 const afterImg = ui.el<HTMLImageElement>('after')
 const previewRow = ui.el('preview')
@@ -35,7 +34,7 @@ function showFile(file: File) {
     compare.single = true
     compare.position = 100
   }
-  if (downloadLink) downloadLink.hidden = true
+  ui.setDownload(null)
   if (previewRow) previewRow.hidden = false
   ui.setStatus(`Selected: ${file.name}`)
   ui.setError(null)
@@ -77,10 +76,7 @@ async function runDepth() {
         compare.single = false
         compare.reveal(50, 600)
       }
-      if (downloadLink) {
-        downloadLink.href = url
-        downloadLink.hidden = false
-      }
+      ui.setDownload(url)
       ui.setStatus('Done')
       ui.setProgress(null)
     },

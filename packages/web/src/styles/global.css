@@ -51,6 +51,11 @@ h4 {
   color: var(--color-bg);
 }
 
+/* The hidden native file picker can show a localized filename or prompt. */
+input[type='file'].sr-only {
+  font-family: system-ui;
+}
+
 /* Machine voice: pixel readouts */
 @utility pxl {
   font-family: var(--font-pixel);
@@ -191,6 +196,7 @@ h4 {
     fill: currentColor;
   }
   .btn[aria-pressed='true'] {
+    --color-fg-3: var(--color-fg-2);
     background: var(--btn-bg-hover);
     color: var(--color-fg);
   }

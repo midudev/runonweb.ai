@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro'
 import CodeBlock from '../components/models/CodeBlock.astro'
+import { SITE } from '../data/site'
 import { models, INSTALL_SNIPPET } from '../data/models'
 import { docsJsonLd, DOCS_DESCRIPTION } from '../lib/seo'
 import { PATTERN_SNIPPET, CORE_SNIPPET } from '../data/docs'
@@ -18,8 +19,9 @@ import { PATTERN_SNIPPET, CORE_SNIPPET } from '../data/docs'
     <header class="max-w-3xl lg:col-start-2">
       <h1 class="text-[clamp(3rem,8vw,5.5rem)] leading-[0.95]">JavaScript API docs</h1>
       <p class="prose mt-6">
-        runonweb is a set of ES modules. Each one picks WebGPU or WASM, downloads the right weights,
-        and decodes inputs for you.
+        Run AI models in the browser with JavaScript. Import one module per task, load its weights and process
+        text, audio or images locally. These examples use the <a href={SITE.repository}>v{SITE.version} source</a>.
+        The <a href={SITE.npm}>npm release</a> may differ.
       </p>
     </header>
     <nav class="lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:sticky lg:top-8 lg:self-start" aria-label="On this page">
@@ -48,7 +50,8 @@ import { PATTERN_SNIPPET, CORE_SNIPPET } from '../data/docs'
 
       <section id="pattern" class="mt-16 scroll-mt-8" aria-labelledby="pattern-title">
         <h2 id="pattern-title" class="text-[30px] leading-none">The pattern: load, run, dispose</h2>
-        <p class="prose mt-4">Every module follows the same shape:</p>
+        <p class="prose mt-4">Create a model once and reuse it across requests. This example turns a sentence into a
+          <a href="/models/embed">text embedding</a>. Call <code>dispose()</code> when you finish to release memory.</p>
         <div class="mt-5"><CodeBlock code={PATTERN_SNIPPET} title="Pattern" language="ts" /></div>
         <p class="prose mt-4">
           Each module also exports a one-shot function (<code>transcribe</code>, <code>removeBackground</code>,
@@ -58,7 +61,13 @@ import { PATTERN_SNIPPET, CORE_SNIPPET } from '../data/docs'
       </section>
 
       <section id="core" class="mt-16 scroll-mt-8" aria-labelledby="core-title">
-        <h2 id="core-title" class="text-[30px] leading-none">Core: WebGPU detection</h2>
+        <h2 id="core-title" class="text-[30px] leading-none">Check WebGPU support</h2>
+        <p class="prose mt-4">
+          <code>resolveDevice()</code> returns <code>webgpu</code> when an adapter is available and <code>wasm</code>
+          otherwise. Individual modules can choose a smaller CPU download.
+          <a href="/models/detect">Object detection</a> defaults to WASM and
+          <a href="/models/image">image generation</a> requires WebGPU.
+        </p>
         <div class="mt-5"><CodeBlock code={CORE_SNIPPET} title="runonweb/core" language="ts" /></div>
       </section>
 

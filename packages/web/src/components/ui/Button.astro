@@ -56,7 +56,9 @@ const external = href?.startsWith('http')
   {...rest}
 >
   <span class="btn-label"><slot /></span>
-  <span class="btn-loader" aria-hidden="true">
-    <Logo class={size === 'sm' ? 'size-3.5' : 'size-4'} />
-  </span>
+  {(loading || rest['aria-busy'] === 'true' || rest['aria-busy'] === true) && (
+    <span class="btn-loader" aria-hidden="true">
+      <Logo class={size === 'sm' ? 'size-3.5' : 'size-4'} />
+    </span>
+  )}
 </Tag>

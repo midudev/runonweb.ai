@@ -6,7 +6,7 @@ import { catalogJsonLd, CATALOG_DESCRIPTION } from '../../lib/seo'
 ---
 
 <Layout
-  title="Browser AI models for speech, images and text"
+  title="Compare browser AI models for WebGPU and WASM"
   description={CATALOG_DESCRIPTION}
   ogImage="/og/models.png"
   ogImageAlt="runonweb models: speech, vision and text AI that runs in the browser"
@@ -14,10 +14,16 @@ import { catalogJsonLd, CATALOG_DESCRIPTION } from '../../lib/seo'
 >
   <header class="container-x pt-10 sm:pt-16">
     <p class="readout text-fg-3">{String(models.length).padStart(2, '0')} modules</p>
-    <h1 class="mt-3 text-[clamp(3rem,8vw,6rem)] leading-[0.95]">Browser AI models</h1>
+    <h1 class="mt-3 text-[clamp(3rem,8vw,6rem)] leading-[0.95]">Compare browser AI models</h1>
     <p class="prose mt-6 max-w-2xl">
-      Compare download sizes and inference times for speech, image and text models. Open a demo to try it locally, check the license and copy the JavaScript example.
+      See how much each model downloads and how long it takes to run in Chrome on an Apple M-series laptop
+      with cached weights. <a href="/#benchmarks">Compare WebGPU and WASM timings</a> side by side.
     </p>
+    <nav aria-label="Browse by input" class="mt-6 flex flex-wrap gap-5 text-sm font-medium">
+      {modelGroups.map((input) => (
+        <a href={`#group-${input}`} class="underline underline-offset-4">{INPUT_LABEL[input]} models</a>
+      ))}
+    </nav>
   </header>
 
   {
@@ -32,28 +38,29 @@ import { catalogJsonLd, CATALOG_DESCRIPTION } from '../../lib/seo'
             <li>
               <a
                 href={`/models/${m.slug}`}
-                class="group grid grid-cols-[auto_1fr] items-center gap-x-5 gap-y-3 py-5 transition hover:bg-bg-2 md:-mx-4 md:grid-cols-[3rem_minmax(11rem,1.2fr)_minmax(12rem,1fr)_1fr_1fr_auto] md:px-4"
+                class="group grid grid-cols-[minmax(5rem,auto)_1fr] items-center gap-x-5 gap-y-3 py-5 transition hover:bg-bg-2 lg:-mx-4 lg:grid-cols-[3rem_minmax(11rem,1.2fr)_minmax(12rem,1.3fr)_0.8fr_1fr_auto] lg:px-4"
                 style={`--hue:${m.hue}`}
               >
                 <span class="readout text-fg-3">{String(models.indexOf(m) + 1).padStart(2, '0')}</span>
-                <span class="flex items-center gap-3">
+                <div class="flex flex-wrap items-center gap-3">
                   <span class="led" />
-                  <h3 class="w-fit font-sans text-[22px] font-semibold tracking-tight" data-vt="name" transition:name={`model-name-${m.slug}`} transition:animate="none">{m.name}</h3>
+                  <h3 class="w-fit font-sans text-[22px] font-semibold tracking-tight" data-vt="name" style={`view-transition-name:model-name-${m.slug}`}>{m.name}</h3>
                   {m.status === 'beta' && <span class="tag">Beta</span>}
-                </span>
-                <span class="col-span-2 md:col-span-1">
+                </div>
+                <span class="col-span-2 lg:col-span-1">
                   <span class="readout block text-fg-3">{m.task}</span>
-                  <span class="mt-1 block font-sans text-[14px] text-fg-2">{m.tagline}</span>
+                  <span class="mt-1 block font-sans text-[14px] text-fg-2">{m.weights.baseModel}</span>
+                  <span class="mt-1 block text-sm text-fg-3">{m.tagline}</span>
                 </span>
-                <span class="hidden md:block">
+                <span class="min-w-0">
                   <span class="readout block text-fg-3">Download</span>
                   <span class="pxl mt-1 block text-[13px]">{shortSize(m)}</span>
                 </span>
-                <span class="hidden md:block">
-                  <span class="readout block text-fg-3">Fastest</span>
-                  <span class="pxl mt-1 block text-[13px]">{m.bench.webgpu ?? m.bench.wasm ?? '-'}</span>
+                <span class="min-w-0">
+                  <span class="readout block text-fg-3">{m.webgpu === 'opt-in' || !m.bench.webgpu ? 'WASM' : 'WebGPU'}</span>
+                  <span class="pxl mt-1 block text-[13px]">{m.webgpu === 'opt-in' ? m.bench.wasm : m.bench.webgpu ?? m.bench.wasm}</span>
                 </span>
-                <div class="hidden h-9 w-[3.375rem] md:block" data-vt="icon" transition:name={`model-icon-${m.slug}`} transition:animate="none">
+                <div class="hidden h-9 w-[3.375rem] lg:block" data-vt="icon" style={`view-transition-name:model-icon-${m.slug}`}>
                   <PixelIcon rows={m.icon} hue={m.hue} class="h-full w-full" />
                 </div>
               </a>

@@ -55,6 +55,7 @@ const tabs = await Promise.all(commands.map(async (c) => ({ ...c, html: await hi
             class="hero-install-cmd col-start-1 row-start-1 min-w-0"
             data-hero-install-cmd={t.cmd}
             data-on={i === 0 ? '' : undefined}
+            inert={i !== 0}
             aria-hidden={i === 0 ? undefined : 'true'}
             set:html={t.html}
           />
@@ -117,6 +118,7 @@ const tabs = await Promise.all(commands.map(async (c) => ({ ...c, html: await hi
           current = i
           tabs.forEach((t, j) => t.setAttribute('aria-selected', i === j ? 'true' : 'false'))
           cmds.forEach((c, j) => {
+            c.inert = i !== j
             c.toggleAttribute('data-on', i === j)
             if (i === j) c.removeAttribute('aria-hidden')
             else c.setAttribute('aria-hidden', 'true')

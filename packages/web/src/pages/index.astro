@@ -71,15 +71,28 @@ import { homeJsonLd } from '../lib/seo'
     </div>
 
     <HowFlow />
+    <div class="prose mt-8 max-w-3xl">
+      <h3 class="text-xl text-fg">Can I run AI without WebGPU?</h3>
+      <p class="mt-3">
+        Yes. Try <a href="/models/ocr">image to text with PP-OCRv6</a> or
+        <a href="/models/translate">local translation</a> on your CPU with WebAssembly.
+        <a href="/models/image">Image generation</a> requires WebGPU. Use the
+        <a href="/docs#core">JavaScript device check</a> to see what your browser supports.
+      </p>
+    </div>
   </section>
 
   <!-- Bench -->
-  <section class="container-x mt-24 sm:mt-32" aria-labelledby="bench-title">
-    <p class="readout text-fg-3">03 / Measured, not promised</p>
+  <section id="benchmarks" class="container-x mt-24 sm:mt-32" aria-labelledby="bench-title">
+    <p class="readout text-fg-3">03 / Inference time</p>
     <div class="mt-3 flex flex-wrap items-end justify-between gap-4">
-      <h2 id="bench-title" class="text-[clamp(2rem,4.5vw,3rem)] leading-none">Real numbers from a real browser.</h2>
+      <h2 id="bench-title" class="text-[clamp(2rem,4.5vw,3rem)] leading-none">WebGPU and WASM benchmarks</h2>
       <p class="readout text-fg-3">Apple M-series · Chrome · weights cached</p>
     </div>
+    <p class="prose mt-5 max-w-3xl">
+      Times exclude the initial download. Where two sizes appear with a slash, the first is for WebGPU and
+      the second for WebAssembly (WASM). Speed varies with your hardware and input.
+    </p>
     <div class="mt-8 overflow-x-auto">
       <table class="w-full min-w-[40rem] border-collapse">
         <caption class="sr-only">

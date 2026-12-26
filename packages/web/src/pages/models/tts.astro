@@ -79,10 +79,12 @@ const sizes = (['tiny', 'small', 'multi'] as TTSSize[]).map((id) => ({
       </label>
       </div>
       <Samples prefix="tts" samples={model.samples} />
-      <textarea data-tts-input rows="4" class="field" placeholder="Type something to say…">Hello from the browser. This voice was generated on your device.</textarea>
+      <textarea data-tts-input aria-label="Text to read aloud" rows="4" class="field" placeholder="Type something to say…">Hello from the browser. This voice was generated on your device.</textarea>
       <div class="flex flex-wrap gap-2">
         <Button attr="data-tts-run" variant="primary">Speak</Button>
-        <Button as="a" attr="data-tts-download" hidden download="runonweb-voice.wav">Download WAV</Button>
+        <template data-tts-download-template>
+          <Button as="a" attr="data-tts-download" download="runonweb-voice.wav">Download WAV</Button>
+        </template>
       </div>
       <WaveformPlayer prefix="tts" />
     </div>

@@ -18,7 +18,7 @@ const seo = modelSeo(model)
       <DemoStatus prefix="em" idle="Pick a sample or type a sentence" />
       <Samples prefix="em" samples={model.samples} />
       <div class="grid gap-4 sm:grid-cols-2">
-        <textarea data-em-input rows="4" class="field" placeholder="Type an English sentence…">Good morning! Coffee, sunshine and a long walk on the beach</textarea>
+        <textarea data-em-input aria-label="English text to convert to emojis" rows="4" class="field" placeholder="Type an English sentence…">Good morning! Coffee, sunshine and a long walk on the beach</textarea>
         <div data-em-result class="field min-h-24 text-3xl leading-relaxed tracking-wide text-fg">
           <span class="text-base text-fg-2">Emojis will appear here…</span>
         </div>

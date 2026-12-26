@@ -21,7 +21,9 @@ const seo = modelSeo(model)
       <ImageDropzone prefix="rbg" />
       <div class="flex flex-wrap gap-2">
         <Button attr="data-rbg-run" variant="primary" disabled>Remove background</Button>
-        <Button as="a" attr="data-rbg-download" hidden download="runonweb-remover.png">Download PNG</Button>
+        <template data-rbg-download-template>
+          <Button as="a" attr="data-rbg-download" download="runonweb-remover.png">Download PNG</Button>
+        </template>
       </div>
       <div data-rbg-preview hidden>
         <div data-rbg-stage class="relative mx-auto max-w-full">

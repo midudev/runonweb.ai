@@ -1,7 +1,8 @@
 ---
 import { ClientRouter } from 'astro:transitions'
-import { Font } from 'astro:assets'
+import { Font, fontData, type CssVariable } from 'astro:assets'
 import '../styles/global.css'
+import { syntaxCss } from '../lib/syntax-theme'
 import SiteHeader from '../components/SiteHeader.astro'
 import SiteFooter from '../components/SiteFooter.astro'
 import { SITE, pageTitle, absoluteUrl } from '../data/site'
@@ -30,6 +31,10 @@ const {
   noindex = false,
 } = Astro.props
 
+// Local font variants share weight and style. Only preload the last (UI) range.
+const preloads: CssVariable[] = ['--font-geist', '--font-geist-pixel']
+if (Astro.url.pathname === '/' || Astro.url.pathname === '/docs') preloads.push('--font-geist-mono')
+
 const fullTitle = pageTitle(title)
 const canonical = new URL(Astro.url.pathname, Astro.site ?? SITE.url)
 canonical.pathname = canonical.pathname.replace(/\/+$/, '') || '/'
@@ -42,13 +47,13 @@ const siteGraph: Array<Record<string, unknown>> = [
     name: SITE.name,
     url: SITE.url,
     logo: { '@type': 'ImageObject', url: absoluteUrl('/icon-512.png'), width: 512, height: 512 },
-    sameAs: [SITE.npm],
   },
   {
     '@type': 'WebSite',
     '@id': `${SITE.url}/#website`,
     url: SITE.url,
     name: SITE.name,
+    alternateName: 'runonweb.ai',
     description: SITE.description,
     inLanguage: 'en',
     publisher: { '@id': `${SITE.url}/#organization` },
@@ -61,14 +66,14 @@ const siteGraph: Array<Record<string, unknown>> = [
     description,
     inLanguage: 'en',
     isPartOf: { '@id': `${SITE.url}/#website` },
-    primaryImageOfPage: { '@type': 'ImageObject', url: ogImageUrl, width: 1200, height: 630 },
+    primaryImageOfPage: { '@type': 'ImageObject', url: ogImageUrl, caption: ogImageAlt, width: 1200, height: 630 },
   },
 ]
 const extra = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : []
 // Tie the WebPage node to the page's breadcrumb and to the thing it is about.
 const webPage = siteGraph[2]
 const breadcrumb = extra.find((n) => n['@type'] === 'BreadcrumbList' && n['@id'])
-const mainEntity = extra.find((n) => ['SoftwareApplication', 'TechArticle', 'ItemList'].includes(n['@type'] as string) && n['@id'])
+const mainEntity = extra.find((n) => ['WebApplication', 'SoftwareApplication', 'TechArticle', 'ItemList'].includes(n['@type'] as string) && n['@id'])
 if (breadcrumb) webPage.breadcrumb = { '@id': breadcrumb['@id'] }
 if (mainEntity) webPage.mainEntity = { '@id': mainEntity['@id'] }
 const graph = { '@context': 'https://schema.org', '@graph': [...siteGraph, ...extra] }
@@ -81,9 +86,12 @@ const graph = { '@context': 'https://schema.org', '@graph': [...siteGraph, ...ex
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
     {/* Fonts first: preload links + @font-face with metric-matched fallbacks, before any CSS. */}
-    <Font cssVariable="--font-geist" preload />
-    <Font cssVariable="--font-geist-mono" preload={canonical.pathname === '/' || canonical.pathname === '/docs'} />
-    <Font cssVariable="--font-geist-pixel" preload />
+    {preloads.map((key) => (
+      <link rel="preload" href={fontData[key].at(-1)!.src[0]!.url} as="font" type="font/woff2" crossorigin />
+    ))}
+    <Font cssVariable="--font-geist" />
+    <Font cssVariable="--font-geist-mono" />
+    <Font cssVariable="--font-geist-pixel" />
     <meta name="description" content={description} />
     {
       noindex ? (
@@ -100,6 +108,9 @@ const graph = { '@context': 'https://schema.org', '@graph': [...siteGraph, ...ex
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    {canonical.pathname === '/docs' && (
+      <link rel="alternate" type="text/plain" href="/llms-full.txt" title="API documentation as Markdown" />
+    )}
     <link rel="sitemap" type="application/xml" href="/sitemap-index.xml" />
     <meta name="generator" content={Astro.generator} />
     <meta name="theme-color" content="#0a0a0b" />
@@ -127,6 +138,7 @@ const graph = { '@context': 'https://schema.org', '@graph': [...siteGraph, ...ex
     <meta name="twitter:image:alt" content={ogImageAlt} />
 
     {!noindex && <script type="application/ld+json" set:html={JSON.stringify(graph).replace(/</g, '\\u003c')} />}
+    {!noindex && canonical.pathname !== '/models' && <style is:inline set:html={syntaxCss} />}
     <ClientRouter />
   </head>
   <body class="min-h-dvh bg-bg text-fg" transition:animate="none">

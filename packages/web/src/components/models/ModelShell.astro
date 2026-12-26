@@ -69,7 +69,7 @@ const specs: Spec[] = [
       <div>
         {/* Name first in the DOM so the heading reads "Scribe: Speech-to-Text"; the task still sits above it visually. */}
         <h1 class="flex flex-col-reverse">
-          <span class="mt-4 block w-fit text-[clamp(4rem,12vw,9rem)] leading-[0.9]" data-vt="name" transition:name={`model-name-${model.slug}`} transition:animate="none">{model.name}</span>
+          <span class="mt-4 block w-fit text-[clamp(4rem,12vw,9rem)] leading-[0.9]" data-vt="name" style={`view-transition-name:model-name-${model.slug}`}>{model.name}</span>
           <span class="flex items-center gap-2.5">
             <span class="led" aria-hidden="true"></span>
             <span class="sr-only">: </span><span class="readout">{model.task}</span>
@@ -84,7 +84,7 @@ const specs: Spec[] = [
 
       <aside class="border border-line bg-bg" aria-label={`${model.name} at a glance`}>
         <div class="px-6 py-8">
-          <div class="mx-auto aspect-[3/2] h-28" data-vt="icon" transition:name={`model-icon-${model.slug}`} transition:animate="none">
+          <div class="mx-auto aspect-[3/2] h-28" data-vt="icon" style={`view-transition-name:model-icon-${model.slug}`}>
             <PixelIcon rows={model.icon} hue={model.hue} class="motif-live h-full w-full" title={model.task} />
           </div>
         </div>
@@ -113,7 +113,7 @@ const specs: Spec[] = [
       <h2 id="demo-title" class="text-[clamp(1.75rem,3.5vw,2.5rem)] leading-none">{model.task} demo</h2>
       <p class="readout text-fg-3">Runs in this tab · nothing uploaded</p>
     </div>
-    <div class="overflow-hidden border border-line bg-bg-2 p-5 sm:p-8">
+    <div data-nosnippet class="overflow-hidden border border-line bg-bg-2 p-5 sm:p-8">
       <slot name="demo" />
     </div>
   </section>
@@ -141,7 +141,7 @@ const specs: Spec[] = [
       )}
       </section>
 
-      <section aria-labelledby="specs-title">
+      <section id="specs" aria-labelledby="specs-title">
       <h2 id="specs-title" class="readout mt-14 flex items-center gap-2.5 text-fg-3">
         <span class="led" aria-hidden="true"></span>Specifications
       </h2>
@@ -172,15 +172,15 @@ const specs: Spec[] = [
 
     <!-- Right column: code + FAQ -->
     <div>
-      <section aria-labelledby="start-title">
+      <section id="code" aria-labelledby="start-title">
       <h2 id="start-title" class="readout text-fg-3">Get started with {model.packagePath}</h2>
       <div class="mt-3 space-y-4">
         <HeroInstall size="sm" />
         <CodeBlock code={model.usageSnippet} title={model.packagePath} language="ts" />
       </div>
       <p class="prose mt-4 text-[14px]">
-        Same shape everywhere: construct, <code>load()</code>, run, <code>dispose()</code>. Pass <code>onProgress</code>
-        to show download progress on first use.
+        Pass <code>onProgress</code> to track the first download. See the <a href="/docs#pattern">model lifecycle</a> for
+        reusing the model and freeing memory.
       </p>
 
       </section>

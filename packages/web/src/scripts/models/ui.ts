@@ -12,6 +12,7 @@ export type DemoUI = {
   setError(message: string | null): void
   setProgress(value: number | null): void
   setDevice(text: string): void
+  setDownload(url: string | null): void
   /** Pass straight to a runonweb module's `onProgress`. */
   onProgress(info: ProgressInfo): void
   /** Show "WebGPU available" until a model resolves its device. */
@@ -74,8 +75,23 @@ function noteDownloadSpeed(state: SpeedState, info: ProgressInfo, now: number): 
 /** Overlay the logo loader on a keycap button. */
 export function setButtonLoading(btn: HTMLElement | null | undefined, loading: boolean) {
   if (!btn) return
-  if (loading) btn.setAttribute('aria-busy', 'true')
-  else btn.removeAttribute('aria-busy')
+  if (!loading) {
+    btn.removeAttribute('aria-busy')
+    return
+  }
+  // Reuse the header mark only when a button actually needs a spinner.
+  if (btn.classList.contains('btn') && !btn.querySelector('.btn-loader')) {
+    const logo = document.querySelector('header .logo-mark')?.cloneNode(true)
+    if (logo instanceof SVGElement) {
+      logo.classList.replace('size-5', btn.classList.contains('btn-sm') ? 'size-3.5' : 'size-4')
+      const loader = document.createElement('span')
+      loader.className = 'btn-loader'
+      loader.setAttribute('aria-hidden', 'true')
+      loader.append(logo)
+      btn.append(loader)
+    }
+  }
+  btn.setAttribute('aria-busy', 'true')
 }
 
 /** Bind a demo only when its page is on screen; dispose when leaving. */
@@ -90,6 +106,9 @@ export function createDemoUI(prefix: string): DemoUI {
   const el = <T extends Element = HTMLElement>(name: string) =>
     document.querySelector<T>(`[data-${prefix}-${name}]`)
 
+  // Only expose a download link once the demo has produced a file.
+  const template = el<HTMLTemplateElement>('download-template')
+  const download = template?.content.querySelector('a')
   const statusEl = el('status')
   const progressRow = el('progress-row')
   const progressEl = el<HTMLProgressElement>('progress')
@@ -152,6 +171,15 @@ export function createDemoUI(prefix: string): DemoUI {
       if (!progressEl) return
       if (progressEl.hidden) progressEl.hidden = false
       progressEl.value = Math.max(0, Math.min(100, value))
+    },
+    setDownload(url) {
+      if (!template || !download) return
+      if (!url) {
+        download.remove()
+        return
+      }
+      download.href = url
+      template.after(download)
     },
     setDevice(text) {
       if (deviceEl) deviceEl.textContent = text
@@ -259,7 +287,6 @@ export function bindImagePicker(opts: {
     const file = (e as DragEvent).dataTransfer?.files?.[0]
     if (file && file.type.startsWith('image/')) onFile(file)
   })
-  dropzone.addEventListener('click', () => fileInput?.click())
 }
 
 /** Format milliseconds as a short human string. */

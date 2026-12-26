@@ -1,5 +1,5 @@
 ---
-import { PAIRS } from 'runonweb/translate'
+import { PAIRS, resolveRoute } from 'runonweb/translate'
 import Layout from '../../layouts/Layout.astro'
 import ModelShell from '../../components/models/ModelShell.astro'
 import DemoStatus from '../../components/models/DemoStatus.astro'
@@ -22,6 +22,19 @@ const seo = modelSeo(model)
 const DEMO_LANGS = ['en', 'es', 'fr', 'de', 'it', 'pt', 'ca', 'nl', 'ja', 'zh', 'ko'].filter(
   (code) => code === 'en' || (`${code}-en` in PAIRS && `en-${code}` in PAIRS)
 )
+
+// Only send the estimates needed by the picker. The full registry, file
+// revisions and engine are loaded together when someone translates.
+const routes: Record<string, string> = {}
+for (const from of DEMO_LANGS) {
+  for (const to of DEMO_LANGS) {
+    const route = resolveRoute(from, to)
+    if (!route) continue
+    const bytes = route.reduce((sum, entry) => sum + entry.bytes, 0)
+    const mb = Math.round((bytes + 5e6) / 1e6)
+    routes[`${from}-${to}`] = `${route.length > 1 ? 'Via English' : 'Direct'} · ${mb} MB`
+  }
+}
 
 const names = new Intl.DisplayNames(['en'], { type: 'language' })
 const langName = (code: string) => {
@@ -54,7 +67,7 @@ const langs = DEMO_LANGS.map((code) => ({ code, name: langName(code) }))
               {langs.map((l) => <option value={l.code} selected={l.code === 'es'}>{l.name}</option>)}
             </select>
           </label>
-          <span data-tr-route class="min-w-[14ch] text-fg-3"></span>
+          <span data-tr-route data-routes={JSON.stringify(routes)} class="min-w-[14ch] text-fg-3">{routes['en-es']}</span>
         </div>
         <label class="flex items-center gap-2 font-mono text-[12px] text-fg-2">
           <input data-tr-html type="checkbox" class="accent-accent" />
@@ -63,7 +76,7 @@ const langs = DEMO_LANGS.map((code) => ({ code, name: langName(code) }))
         <span class="font-mono text-[12px] text-fg-3">Cached after the first load · {Object.keys(PAIRS).length} pairs in the SDK</span>
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
-        <textarea data-tr-input rows="5" class="field" placeholder="Type something to translate…">Browser-side AI keeps your data private and works offline once the model is cached.</textarea>
+        <textarea data-tr-input aria-label="Text to translate" rows="5" class="field" placeholder="Type something to translate…">Browser-side AI keeps your data private and works offline once the model is cached.</textarea>
         <div data-tr-result class="field min-h-28 whitespace-pre-wrap text-fg-2">Translation will appear here…</div>
       </div>
       <div class="flex flex-wrap gap-2">

@@ -8,7 +8,7 @@ export const GET: APIRoute = () => {
 
 > ${SITE.description}
 
-runonweb is an MIT-licensed npm package (\`npm install runonweb\`) with one ES module per task. Each module picks WebGPU or WebAssembly, downloads open weights once, caches them in the browser, and returns plain JavaScript values. No server, API key or sign-in. The MIT license covers the code; each model keeps its own license, listed below. Every module follows the same shape: \`new Module({ onProgress })\`, \`await m.load()\`, run the task, \`m.dispose()\`.
+runonweb is an MIT-licensed npm package (\`npm install runonweb\`) with one ES module per task. Each module runs on WebGPU or WebAssembly and returns plain JavaScript values. The browser can reuse downloaded weights until its cache is cleared or evicted. No server, API key or sign-in. The MIT license covers the code; each model keeps its own license, listed below. Every module follows the same shape: \`new Module({ onProgress })\`, \`await m.load()\`, run the task, \`m.dispose()\`.
 
 ## Models
 
@@ -26,7 +26,8 @@ ${models
 
 ## Optional
 
-- [npm package](${SITE.npm}): \`runonweb\` v${SITE.version}.
+- [npm package](${SITE.npm}): install \`runonweb\`.
+- [Source code](${SITE.repository}): demos built with SDK v${SITE.version}.
 - [All models](${absoluteUrl('/models')}): catalog with live demos, timings and licenses.
 `
   return new Response(body, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } })

@@ -9,7 +9,7 @@ import { SITE, absoluteUrl } from '../data/site'
  */
 const MODEL_SEO: Record<string, { title: string; description: string }> = {
   ocr: {
-    title: 'Free OCR to convert images to text in your browser',
+    title: 'Free image to text converter with local OCR',
     description:
       'Extract text from photos, receipts and documents in your browser with PP-OCRv6. Up to 50 languages, three sizes, free, and no image is ever uploaded.',
   },
@@ -21,7 +21,7 @@ const MODEL_SEO: Record<string, { title: string; description: string }> = {
   stt: {
     title: 'Free speech-to-text with Whisper in your browser',
     description:
-      'Transcribe audio to text in your browser with Whisper on WebGPU. Record or drop a file: free, unlimited, and no audio leaves your device.',
+      'Transcribe a recording or audio file with Whisper in your browser. Get text and timestamps using WebGPU or WebAssembly. Free, with no audio uploads.',
   },
   caption: {
     title: 'AI image caption and alt text generator',
@@ -49,9 +49,9 @@ const MODEL_SEO: Record<string, { title: string; description: string }> = {
       'Classify text in your browser: yes/no, multiple-choice and rating questions answered with calibrated probabilities. Free, private, on-device.',
   },
   translate: {
-    title: 'Private text translation in your browser',
+    title: 'Free browser translator with Firefox Translations',
     description:
-      `Translate text locally with Firefox Translations. Try a language pair in your browser or use the JavaScript API for ${translationCoverage.direct} direct translation routes.`,
+      `Translate text in your browser after the first model download. Try English, Spanish, French and more, or use ${translationCoverage.direct} direct routes in JavaScript.`,
   },
   clean: {
     title: 'Free transcript cleaner for English dictation',
@@ -69,9 +69,9 @@ const MODEL_SEO: Record<string, { title: string; description: string }> = {
       'Generate images from text prompts in your browser with Bonsai Image 4B (FLUX.2 Klein) on WebGPU. No API key, no upload, free.',
   },
   tts: {
-    title: 'Free text-to-speech in 31 languages with Supertonic 3',
+    title: 'Free text-to-speech in 31 languages',
     description:
-      'Turn text into natural speech in your browser with Supertonic 3, Kokoro or KittenTTS. English, Spanish, French and more. Free, on-device.',
+      'Turn text into speech and download a WAV file locally. Try Supertonic 3, Kokoro or KittenTTS with voices in English, Spanish, French and more.',
   },
 }
 
@@ -176,10 +176,10 @@ const BACKEND_REQUIREMENT: Record<Model['webgpu'], string> = {
 }
 
 export const CATALOG_DESCRIPTION =
-  'All runonweb models: speech, vision and text AI that runs in your browser. Live demo, copy-paste code, timings and license for each one.'
+  `Compare ${models.length} browser AI models by task, download size and WebGPU or WASM inference time. Try speech, image and text demos and check each model’s license.`
 
 export const DOCS_DESCRIPTION =
-  'Install runonweb and run AI models in the browser with a few lines of JavaScript. API, base model and notes for every speech, vision and text module.'
+  'Run AI in the browser with JavaScript. Install runonweb, detect WebGPU support and reuse models with examples for OCR, speech and translation.'
 
 /** Search title without the brand suffix. Falls back to "Speech-to-Text in the browser with Whisper tiny.en". */
 export function modelTitle(model: Model): string {
@@ -199,7 +199,7 @@ export function modelJsonLd(model: Model): Array<Record<string, unknown>> {
   const url = absoluteUrl(`/models/${model.slug}`)
   return [
     {
-      '@type': 'SoftwareApplication',
+      '@type': 'WebApplication',
       '@id': `${url}#software`,
       name: `${model.name} — ${model.task}`,
       alternateName: model.packagePath,
@@ -208,18 +208,16 @@ export function modelJsonLd(model: Model): Array<Record<string, unknown>> {
       applicationCategory: 'DeveloperApplication',
       applicationSubCategory: model.task,
       operatingSystem: 'Cross-platform',
-      softwareRequirements: BACKEND_REQUIREMENT[model.webgpu],
       softwareVersion: SITE.version,
       isPartOf: { '@id': `${SITE.url}/#software` },
+      browserRequirements: BACKEND_REQUIREMENT[model.webgpu],
       featureList: model.tagline,
-      downloadUrl: SITE.npm,
-      installUrl: SITE.npm,
       license: `https://spdx.org/licenses/${SITE.license}.html`,
       isAccessibleForFree: true,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       mainEntityOfPage: { '@id': `${url}#webpage` },
       isBasedOn: {
-        '@type': 'SoftwareSourceCode',
+        '@type': 'CreativeWork',
         name: model.weights.baseModel,
         url: model.weights.sourceUrl,
         author: { '@type': 'Organization', name: model.weights.author },
@@ -273,6 +271,7 @@ function modelList(path: string, items: Model[]) {
       position: i + 1,
       name: `${m.name} — ${m.task}`,
       url: absoluteUrl(`/models/${m.slug}`),
+      item: { '@id': absoluteUrl(`/models/${m.slug}#software`) },
     })),
   }
 }
@@ -302,10 +301,17 @@ export function homeJsonLd(): Array<Record<string, unknown>> {
       mainEntityOfPage: { '@id': `${SITE.url}/#webpage` },
       applicationCategory: 'DeveloperApplication',
       operatingSystem: 'Cross-platform',
-      softwareRequirements: 'A modern browser with WebAssembly; WebGPU for the fastest path',
+      softwareRequirements: 'WebAssembly or WebGPU, depending on the model',
+      softwareHelp: { '@id': absoluteUrl('/docs#article') },
+      sameAs: SITE.npm,
+      isBasedOn: {
+        '@type': 'SoftwareSourceCode',
+        name: SITE.name,
+        codeRepository: SITE.repository,
+        programmingLanguage: 'TypeScript',
+        license: `https://spdx.org/licenses/${SITE.license}.html`,
+      },
       softwareVersion: SITE.version,
-      downloadUrl: SITE.npm,
-      installUrl: SITE.npm,
       license: `https://spdx.org/licenses/${SITE.license}.html`,
       isAccessibleForFree: true,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },

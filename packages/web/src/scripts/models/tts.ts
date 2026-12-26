@@ -20,7 +20,6 @@ onDemoPage('tts', () => {
   const languageEl = ui.el<HTMLSelectElement>('language')
   const languageWrap = ui.el('language-wrap')
   const runBtn = ui.el<HTMLButtonElement>('run')
-  const downloadLink = ui.el<HTMLAnchorElement>('download')
   const audioEl = ui.el<HTMLAudioElement>('audio')
   const playerEl = ui.el('player')
   const playBtn = ui.el<HTMLButtonElement>('play')
@@ -187,10 +186,7 @@ onDemoPage('tts', () => {
         urls.revokeAll()
         const wav = float32ToWavBlob(audio, sampleRate)
         const url = urls.add(wav)
-        if (downloadLink) {
-          downloadLink.href = url
-          downloadLink.hidden = false
-        }
+        ui.setDownload(url)
         showPlayer()
         const spoken = player as PcmPlayer | null
         await spoken?.whenIdle()

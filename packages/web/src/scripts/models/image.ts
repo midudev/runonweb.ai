@@ -7,7 +7,6 @@ const ui = createDemoUI('img')
 const timingEl = ui.el('timing')
 const inputEl = ui.el<HTMLTextAreaElement>('input')
 const runBtn = ui.el<HTMLButtonElement>('run')
-const downloadLink = ui.el<HTMLAnchorElement>('download')
 const preview = ui.el('preview')
 const stageEl = ui.el('stage')
 const canvas = ui.el<HTMLCanvasElement>('canvas')
@@ -63,10 +62,7 @@ function showImage(blob: Blob, seed: number) {
   objectUrl = URL.createObjectURL(blob)
   if (resultImg) resultImg.src = objectUrl
   if (preview) preview.hidden = false
-  if (downloadLink) {
-    downloadLink.href = objectUrl
-    downloadLink.hidden = false
-  }
+  ui.setDownload(objectUrl)
   if (seedEl) seedEl.textContent = `seed ${seed}`
 }
 

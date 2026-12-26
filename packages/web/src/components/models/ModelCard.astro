@@ -31,12 +31,12 @@ const specs: Array<[string, string]> = [
 
     <div class="grid flex-1 grid-cols-[1fr_auto] items-center gap-3 px-4 py-7 md:gap-6 md:px-6">
       <div class="min-w-0">
-        <h3 class="w-fit text-[34px] leading-none" data-vt="name" transition:name={`model-name-${model.slug}`} transition:animate="none">
+        <h3 class="w-fit text-[34px] leading-none" data-vt="name" style={`view-transition-name:model-name-${model.slug}`}>
           {model.name}
         </h3>
         <p class="mt-3 max-w-[16rem] font-sans text-[15px] leading-snug text-fg-2 text-pretty">{model.tagline}</p>
       </div>
-      <div class="h-12 w-18 shrink-0 md:h-16 md:w-24" data-vt="icon" transition:name={`model-icon-${model.slug}`} transition:animate="none">
+      <div class="h-12 w-18 shrink-0 md:h-16 md:w-24" data-vt="icon" style={`view-transition-name:model-icon-${model.slug}`}>
         <PixelIcon rows={model.icon} hue={model.hue} class="h-full w-full opacity-90 transition group-hover:opacity-100" />
       </div>
     </div>
