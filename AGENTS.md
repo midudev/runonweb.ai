@@ -30,8 +30,8 @@ Ask for explicit confirmation before pushing, publishing to npm, or creating the
 3. Run the validation from the repository root. Inspect the package contents and stop if anything fails:
 
    ```
-   pnpm check
-   pnpm build
+   bun run check
+   bun run build
    cd packages/runonweb
    npm pack --dry-run
    npm whoami

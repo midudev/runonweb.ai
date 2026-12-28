@@ -1,21 +1,32 @@
 {
   "name": "runonweb-ai",
   "type": "module",
-  "packageManager": "pnpm@11.28.2",
+  "packageManager": "bun@1.5.0",
   "version": "0.0.1",
   "private": true,
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --filter web run dev",
-    "build": "pnpm --filter web run build",
-    "preview": "pnpm --filter web run preview",
-    "preview:worker": "pnpm --filter web run preview:worker",
-    "deploy": "pnpm --filter web run deploy",
-    "check": "pnpm --filter web run check",
+    "dev": "bun run --filter web dev",
+    "build": "bun run --filter web build",
+    "preview": "bun run --filter web preview",
+    "preview:worker": "bun run --filter web preview:worker",
+    "deploy": "bun run --filter web deploy",
+    "check": "bun run --filter web check",
     "models:translate": "node scripts/translate-models.mjs fetch",
     "models:translate:registry": "node scripts/translate-models.mjs registry",
     "models:sizes": "node scripts/model-sizes.mjs"
+  },
+  "trustedDependencies": ["esbuild", "onnxruntime-node", "protobufjs", "sharp", "workerd"],
+  "workspaces": ["packages/*"],
+  "overrides": {
+    "fflate@0.7": "0.7.5",
+    "undici@>=7 <7.30.1": "7.30.5",
+    "ws@>=8 <8.23.0": "8.23.3",
+    "css-what@>=6 <8.1.0": "8.1.0",
+    "semver@>=7 <7.8.6": "7.8.6",
+    "domutils@3": "4.1.2",
+    "@huggingface/transformers>onnxruntime-web": "1.29.0"
   }
 }

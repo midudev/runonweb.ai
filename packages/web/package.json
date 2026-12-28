@@ -7,8 +7,8 @@
     "dev": "astro dev",
     "build": "astro build && node scripts/omit-oversized-assets.mjs",
     "preview": "astro preview",
-    "preview:worker": "pnpm run build && astro preview",
-    "deploy": "pnpm run build && cf deploy dist",
+    "preview:worker": "bun run build && astro preview",
+    "deploy": "bun run build && cf deploy dist",
     "astro": "astro",
     "check": "astro check"
   },
@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
-    "cf": "1.2.0",
+    "cf": "1.4.0",
     "typescript": "6.0.3"
   }
 }

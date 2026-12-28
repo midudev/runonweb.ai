@@ -16,7 +16,7 @@ const seo = modelSeo(model)
  * Curated demo languages. Any two of them can be combined: pairs without a direct model pivot
  * through English (`es → it` loads `es-en` + `en-it`). Weights load from Hugging Face
  * (`midudev/firefox-translations`); they are ~30 MB each and exceed Cloudflare Workers' 25 MiB
- * static-asset limit, so they are not self-hosted on this site. `pnpm models:translate` is still
+ * static-asset limit, so they are not self-hosted on this site. `bun run models:translate` is still
  * useful for local offline copies.
  */
 const DEMO_LANGS = ['en', 'es', 'fr', 'de', 'it', 'pt', 'ca', 'nl', 'ja', 'zh', 'ko'].filter(

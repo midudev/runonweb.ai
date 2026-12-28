@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "command": "pnpm dev",
+      "command": "bun run dev",
       "name": "Development server",
       "request": "launch",
       "type": "node-terminal"

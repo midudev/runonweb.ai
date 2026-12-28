@@ -7,13 +7,13 @@ Free, open-source AI modules that run in the browser. Live demos + the `runonweb
 - Every module is built on an open model. Each demo page credits the base model, author and license. The code is MIT; the models keep their own licenses (see [License](#license)).
 
 ```bash
-pnpm install
-pnpm dev        # astro dev --background is preferred, see AGENTS.md
-pnpm check      # astro check (types)
-pnpm build
+bun install
+bun run dev        # astro dev --background is preferred, see AGENTS.md
+bun run check      # astro check (types)
+bun run build
 ```
 
-Monorepo: the site lives in [`packages/web`](./packages/web) (Astro + Cloudflare Workers) and the library in [`packages/runonweb`](./packages/runonweb). Root scripts forward to `web`. Every push to `main` is built and deployed by Cloudflare Workers Builds on the `runonweb` Worker (root directory `/packages/web`, `pnpm install --frozen-lockfile && pnpm run build`, then `pnpm exec cf deploy dist` with build variables `PNPM_VERSION=11.28.0` and `SKIP_DEPENDENCY_INSTALL=1`).
+Monorepo: the site lives in [`packages/web`](./packages/web) (Astro + Cloudflare Workers) and the library in [`packages/runonweb`](./packages/runonweb). Root scripts forward to `web`. Every push to `main` is built and deployed by Cloudflare Workers Builds on the `runonweb` Worker (root directory `/packages/web`, `bun install --frozen-lockfile && bun run build`, then `bunx cf deploy dist` with build variables `BUN_VERSION=1.5.0` and `SKIP_DEPENDENCY_INSTALL=1`).
 
 ## Package
 

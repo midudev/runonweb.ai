@@ -20,7 +20,7 @@ test('each model describes its demo and links to the matching SDK example', () =
   expect(descriptions.size).toBe(models.length)
 })
 
-// Run pnpm build before bun test to include the static output in the audit.
+// Run bun run build before bun test to include the static output in the audit.
 const dist = new URL('../dist/', import.meta.url)
 const file = (path) => Bun.file(new URL(path, dist))
 const sitemap = file('sitemap-0.xml')
